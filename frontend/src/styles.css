@@ -1,0 +1,181 @@
+@import "tailwindcss";
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   ISRGAPIT Design System — Global CSS
+   Department of School Education & Literacy · Ministry of Education, India
+   ─────────────────────────────────────────────────────────────────────────── */
+
+:root {
+  /* ── Typefaces ─────────────────────────────────────────────────────────── */
+  --font-sans:    'Inter', 'Noto Sans', 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-serif:   'Source Serif 4', 'Georgia', 'Times New Roman', serif;
+  --font-mono:    'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+
+  font-family: var(--font-sans);
+  color: #0f2540;
+  background-color: #f4f6f9;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  /* ── Type Scale ────────────────────────────────────────────────────────── */
+  /* Use these via var() or the utility classes below */
+  --text-caption:  0.75rem;   /* 12px — captions, sub-labels, fine print */
+  --text-body:     0.875rem;  /* 14px — body copy, table cells, form fields */
+  --text-label:    1rem;      /* 16px — section labels, card titles */
+  --text-heading:  1.5rem;    /* 24px — card headings, sub-page titles */
+  --text-display:  2.25rem;   /* 36px — hero stat numbers, dashboard KPIs */
+
+  /* ── Brand / UI Palette ────────────────────────────────────────────────── */
+  --gov-blue-primary:   #0f3460;
+  --gov-blue-secondary: #1b3f73;
+  --gov-blue-active:    #0a2548;
+  --gov-canvas:         #f4f6f9;
+  --gov-surface:        #ffffff;
+  --gov-border:         #d1d5db;
+  --gov-border-muted:   #e5e7eb;
+  --gov-text-heading:   #0f2540;
+  --gov-text-navy:      #1e3a5f;
+  --gov-text-muted:     #6b7c93;
+  --gov-text-subtle:    #4b6077;
+  --gov-saffron:        #FF9933;
+  --gov-green:          #128807;
+  --gov-red:            #dc2626;
+  --gov-amber:          #d97706;
+
+  /* ── Chart Palette ─────────────────────────────────────────────────────── */
+  /* Categorical series — at most 6 distinct values, semantics-first */
+  --chart-primary:    #0f3460;   /* dominant series — government blue */
+  --chart-secondary:  #1b3f73;   /* second series — navy */
+  --chart-green:      #128807;   /* positive / completed / verified */
+  --chart-saffron:    #FF9933;   /* pending / in-progress / attention */
+  --chart-red:        #b91c1c;   /* critical / rejected / overdue */
+  --chart-neutral:    #94a3b8;   /* low-priority / inactive */
+  --chart-neutral-lt: #cbd5e1;   /* lightest neutral — zero / empty */
+
+  /* Semantic chart aliases (match badge meaning) */
+  --chart-critical:   var(--chart-red);
+  --chart-high:       var(--chart-saffron);
+  --chart-medium:     var(--chart-secondary);
+  --chart-low:        var(--chart-neutral);
+  --chart-verified:   var(--chart-green);
+  --chart-pending:    var(--chart-saffron);
+  --chart-rejected:   var(--chart-red);
+  --chart-completed:  var(--chart-green);
+  --chart-open:       var(--chart-primary);
+}
+
+[lang="hi"] {
+  font-family: 'Noto Sans Devanagari', 'Noto Sans', 'Inter', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  background-color: var(--gov-canvas);
+  color: var(--gov-text-heading);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: 1.5;
+}
+
+/* ── Display / Heading classes (serif for institutional weight) ───────────── */
+.text-display {
+  font-family: var(--font-serif);
+  font-size: var(--text-display);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.text-heading {
+  font-family: var(--font-serif);
+  font-size: var(--text-heading);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.text-label {
+  font-family: var(--font-sans);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.text-body {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: 1.5;
+}
+
+.text-caption {
+  font-family: var(--font-sans);
+  font-size: var(--text-caption);
+  line-height: 1.4;
+}
+
+/* ── Tabular numbers utility ─────────────────────────────────────────────── */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Accessibility focus indicator ──────────────────────────────────────── */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--gov-saffron) !important;
+  outline-offset: 2px !important;
+}
+
+/* ── Enforce NO drop-shadows across panels, cards, dialogs, buttons ──────── */
+*, ::before, ::after {
+  --tw-shadow: 0 0 #0000 !important;
+  --tw-shadow-colored: 0 0 #0000 !important;
+  box-shadow: none !important;
+}
+
+/* ── Recharts overrides — keep fonts within the design system ────────────── */
+.recharts-text,
+.recharts-cartesian-axis-tick-value,
+.recharts-legend-item-text {
+  font-family: var(--font-sans) !important;
+  font-size: 11px !important;
+  fill: #4b6077 !important;
+}
+
+.recharts-tooltip-wrapper {
+  outline: none !important;
+}
+
+/* ── Print styles ────────────────────────────────────────────────────────── */
+@media print {
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    font-size: 10pt;
+  }
+  header, aside, footer, nav, button, .no-print {
+    display: none !important;
+  }
+  main {
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+  th, td {
+    border: 1px solid #777 !important;
+    padding: 6px !important;
+  }
+}
