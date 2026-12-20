@@ -91,6 +91,8 @@ For the detailed TLS setup and readiness behavior, see [PRODUCTION_READINESS.md]
 
 ### Vercel
 
-The root build compiles both packages. The repository's `vercel.json` makes Vercel install dependencies from all three lockfiles, including the backend's TypeScript build dependency. Keep the Vercel Build Command as `npm run build`.
+The root build compiles both packages. The repository's `vercel.json` makes Vercel install dependencies from all three lockfiles, including the backend's TypeScript build dependency, and serves the frontend from `frontend/dist`. Keep the Vercel Build Command as `npm run build`.
 
-Set the Vercel Output Directory to `frontend/dist` for a static frontend deployment. This does not deploy the Express API. Deploy the backend separately as a Node service (or a separate Vercel backend project), then set the frontend build environment variable `VITE_API_BASE_URL` to `<backend-origin>/api/v1` and set the backend `CORS_ORIGIN` to the Vercel frontend origin. The hourly auto-close scheduler runs inside the backend process, so use a persistent Node service unless you replace that scheduler with a platform cron job.
+The root `api/[...path].ts` entry deploys the Express API as a Vercel Function at the same origin. The frontend defaults to `/api/v1`, so login and API calls use this function without a separate API URL. Add these backend variables in Vercel Project Settings → Environment Variables for Production (and Preview if needed): `DATABASE_URL`, `DATABASE_SSL_CA` (the full Supabase root CA PEM), `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`. Set `NODE_ENV=production`; generate distinct JWT secrets of at least 32 characters. `PORT` is not needed on Vercel. Keep the database URL and JWT secrets server-side; do not use `VITE_` names for them. Redeploy after adding or changing variables.
+
+The Vercel Function does not keep the backend process alive between requests, so its in-process hourly auto-close scheduler does not run reliably there. Use a persistent Node backend if that scheduled task is required, or move the task to a protected scheduled function before relying on it in production.
