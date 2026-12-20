@@ -8,6 +8,19 @@ const ca = process.env.DATABASE_SSL_CA ?? (caPath ? fs.readFileSync(caPath, 'utf
 if (isRemote && env.nodeEnv === 'production' && !ca) {
   throw new Error('Set DATABASE_SSL_CA or DATABASE_SSL_CA_PATH to the Supabase root certificate for verified production database TLS');
 }
+// node-postgres replaces the explicit `ssl` object when the connection string
+// contains sslmode/sslrootcert/sslcert/sslkey. Strip those URL options so the
+// verified CA configuration below remains active, including for Supabase URIs
+// copied with `?sslmode=require`.
+function connectionStringWithoutSslOptions(value: string): string {
+  const url = new URL(value);
+  const sslOptions = new Set(['sslmode', 'sslrootcert', 'sslcert', 'sslkey']);
+  for (const key of [...url.searchParams.keys()]) {
+    if (sslOptions.has(key.toLowerCase())) url.searchParams.delete(key);
+  }
+  return url.toString();
+}
+
 const ssl = isRemote
   ? {
       // Verify the remote server in every environment. Configure the Supabase
@@ -17,7 +30,7 @@ const ssl = isRemote
     }
   : undefined;
 export const pool = new Pool({
-  connectionString: env.databaseUrl,
+  connectionString: connectionStringWithoutSslOptions(env.databaseUrl),
   max: 20,
   ssl,
 });
