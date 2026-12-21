@@ -106,7 +106,7 @@ schoolRouter.patch('/schools/:id/verify',allow('ADMIN'),async(req,res,next)=>{
       const row=await c.query('SELECT verification_status FROM schools WHERE school_id=$1 FOR UPDATE',[req.params.id]);
       if(!row.rowCount) throw new ApiError(404,'NOT_FOUND','School not found.');
       await c.query('UPDATE schools SET verification_status=$2 WHERE school_id=$1',[req.params.id,p.status]);
-      await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('School',$1,'VERIFY',$2,jsonb_build_object('verification_status',$3),jsonb_build_object('verification_status',$4,'reason',$5))",[req.params.id,req.principal!.userId,row.rows[0].verification_status,p.status,p.reason??null]);
+      await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('School',$1,'VERIFY',$2,jsonb_build_object('verification_status',$3::text),jsonb_build_object('verification_status',$4::text,'reason',$5::text))",[req.params.id,req.principal!.userId,row.rows[0].verification_status,p.status,p.reason??null]);
       return (await c.query('SELECT * FROM schools WHERE school_id=$1',[req.params.id])).rows[0];
     });
     res.json(r);
@@ -148,7 +148,7 @@ schoolRouter.patch('/assessments/:id',async(req,res,next)=>{
       await c.query('DELETE FROM school_resources WHERE assessment_id=$1',[req.params.id]);
       for(const item of p.resources)await c.query('INSERT INTO school_resources(assessment_id,resource_id,required_qty,available_qty,functional_qty,condition_rating,has_alternative,students_affected,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[req.params.id,item.resource_id,item.required_qty,item.available_qty,item.functional_qty,item.condition_rating,item.has_alternative,item.students_affected??null,item.notes??null]);
       await c.query('UPDATE assessments SET version=version+1 WHERE assessment_id=$1',[req.params.id]);
-      await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Assessment',$1,'UPDATE',$2,jsonb_build_object('version',$3),jsonb_build_object('version',$4))",[req.params.id,req.principal!.userId,a.version,Number(a.version)+1]);
+      await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Assessment',$1,'UPDATE',$2,jsonb_build_object('version',$3::integer),jsonb_build_object('version',$4::integer))",[req.params.id,req.principal!.userId,a.version,Number(a.version)+1]);
       return (await c.query('SELECT * FROM assessments WHERE assessment_id=$1',[req.params.id])).rows[0];
     });res.json(row);
   }catch(e){next(e);}

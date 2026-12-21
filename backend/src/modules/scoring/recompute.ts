@@ -12,7 +12,7 @@ export async function verifyAssessment(client: PoolClient, assessmentId: string,
   const before = { status: assessment.status };
   if (status === 'REJECTED') {
     await client.query("UPDATE assessments SET status='REJECTED',rejection_reason=$2,verified_by=$3,verified_at=now(),version=version+1 WHERE assessment_id=$1",[assessmentId,reason,adminId]);
-    await client.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Assessment',$1,'REJECT',$2,$3::jsonb,jsonb_build_object('status','REJECTED','reason',$4))",[assessmentId,adminId,JSON.stringify(before),reason]);
+    await client.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Assessment',$1,'REJECT',$2,$3::jsonb,jsonb_build_object('status','REJECTED','reason',$4::text))",[assessmentId,adminId,JSON.stringify(before),reason]);
     return;
   }
   const resources = await client.query(`SELECT sr.*,r.category_id,rc.importance_weight,s.student_strength_total
@@ -42,7 +42,7 @@ export async function verifyAssessment(client: PoolClient, assessmentId: string,
         await client.query("UPDATE requirements SET status='CLOSED',version=version+1 WHERE requirement_id=$1",[old.requirement_id]);
         await client.query("INSERT INTO requirement_status_events(requirement_id,old_status,new_status,actor_id) VALUES($1,$2,'CLOSED',$3)",[old.requirement_id,old.status,adminId]);
         await client.query("INSERT INTO interventions(requirement_id,org_id,action_description,status_at_entry,updated_by,comments) VALUES($1,$2,'Gap resolved in a newer verified assessment','CLOSED',NULL,'System generated')",[old.requirement_id,old.assigned_org_id]);
-        await client.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Requirement',$1,'STATUS_CHANGE',$3,jsonb_build_object('status',$2),jsonb_build_object('status','CLOSED','reason','Gap resolved by new assessment'))",[old.requirement_id,old.status,adminId]);
+    await client.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Requirement',$1,'STATUS_CHANGE',$3,jsonb_build_object('status',$2::text),jsonb_build_object('status','CLOSED','reason','Gap resolved by new assessment'))",[old.requirement_id,old.status,adminId]);
       } else if (['ACCEPTED','IN_PROGRESS','PARTIALLY_COMPLETED'].includes(old.status)) {
         const changed=await client.query('UPDATE requirements SET data_changed_since_acceptance=true,version=version+1 WHERE requirement_id=$1 AND data_changed_since_acceptance=false',[old.requirement_id]);
         if(changed.rowCount)await client.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Requirement',$1,'DATA_CHANGE_FLAG',$2,jsonb_build_object('data_changed_since_acceptance',false),jsonb_build_object('data_changed_since_acceptance',true))",[old.requirement_id,adminId]);
@@ -61,7 +61,7 @@ export async function verifyAssessment(client: PoolClient, assessmentId: string,
     if (!present) {
       const created=await client.query('INSERT INTO requirements(school_id,resource_id,gap_id,score_id,accepted_gap_qty) VALUES($1,$2,$3,$4,$5) RETURNING requirement_id',[assessment.school_id,resourceId,next.gapId,next.scoreId,next.gapQty]);
       await client.query("INSERT INTO requirement_status_events(requirement_id,old_status,new_status,actor_id) VALUES($1,NULL,'OPEN',$2)",[created.rows[0].requirement_id,adminId]);
-      await client.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,new_value) VALUES('Requirement',$1,'CREATE',$2,jsonb_build_object('status','OPEN','school_id',$3,'resource_id',$4))",[created.rows[0].requirement_id,adminId,assessment.school_id,resourceId]);
+      await client.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,new_value) VALUES('Requirement',$1,'CREATE',$2,jsonb_build_object('status','OPEN','school_id',$3::text,'resource_id',$4::text))",[created.rows[0].requirement_id,adminId,assessment.school_id,resourceId]);
     }
   }
   await client.query("UPDATE assessments SET status='VERIFIED',verified_by=$2,verified_at=now(),version=version+1 WHERE assessment_id=$1",[assessmentId,adminId]);

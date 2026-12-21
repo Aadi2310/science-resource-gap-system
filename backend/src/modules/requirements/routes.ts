@@ -79,7 +79,7 @@ requirementRouter.post('/requirements/:id/accept',allow('NGO'),async(req,res,nex
       await c.query("UPDATE requirements SET status='ACCEPTED',assigned_org_id=$2,version=version+1,accepted_gap_qty=(SELECT gap_qty FROM gap_records WHERE gap_id=requirements.gap_id) WHERE requirement_id=$1",[req.params.id,org.rows[0].org_id]);
       await c.query("INSERT INTO interventions(requirement_id,org_id,action_description,status_at_entry,updated_by) VALUES($1,$2,'Accepted requirement','ACCEPTED',$3)",[req.params.id,org.rows[0].org_id,req.principal!.userId]);
       await c.query("INSERT INTO requirement_status_events(requirement_id,old_status,new_status,actor_id) VALUES($1,$2,'ACCEPTED',$3)",[req.params.id,r.status,req.principal!.userId]);
-      await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Requirement',$1,'STATUS_CHANGE',$2,jsonb_build_object('status',$3),jsonb_build_object('status','ACCEPTED','assigned_org_id',$4))",[req.params.id,req.principal!.userId,r.status,org.rows[0].org_id]);
+      await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Requirement',$1,'STATUS_CHANGE',$2,jsonb_build_object('status',$3::text),jsonb_build_object('status','ACCEPTED','assigned_org_id',$4::text))",[req.params.id,req.principal!.userId,r.status,org.rows[0].org_id]);
       return (await c.query('SELECT * FROM requirements WHERE requirement_id=$1',[req.params.id])).rows[0];
     });
     res.json(result);
@@ -101,7 +101,7 @@ requirementRouter.post('/requirements/:id/acknowledge-data-change',allow('NGO'),
         JOIN priority_scores ps ON ps.school_resource_id=sr.school_resource_id WHERE a.school_id=$1 AND a.status='VERIFIED' AND sr.resource_id=$2 ORDER BY a.verified_at DESC,ps.computed_at DESC LIMIT 1`,[r.school_id,r.resource_id]);
       if(!latest.rowCount)throw new ApiError(409,'LATEST_DATA_UNAVAILABLE','The latest verified assessment has no matching resource record.');
       await c.query('UPDATE requirements SET gap_id=$2,score_id=$3,data_changed_since_acceptance=false,version=version+1 WHERE requirement_id=$1',[req.params.id,latest.rows[0].gap_id,latest.rows[0].score_id]);
-      await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Requirement',$1,'ACKNOWLEDGE_DATA_CHANGE',$2,jsonb_build_object('gap_id',$3,'score_id',$4,'data_changed_since_acceptance',true),jsonb_build_object('gap_id',$5,'score_id',$6,'data_changed_since_acceptance',false))",[req.params.id,req.principal!.userId,r.gap_id,r.score_id,latest.rows[0].gap_id,latest.rows[0].score_id]);
+      await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Requirement',$1,'ACKNOWLEDGE_DATA_CHANGE',$2,jsonb_build_object('gap_id',$3::text,'score_id',$4::text,'data_changed_since_acceptance',true),jsonb_build_object('gap_id',$5::text,'score_id',$6::text,'data_changed_since_acceptance',false))",[req.params.id,req.principal!.userId,r.gap_id,r.score_id,latest.rows[0].gap_id,latest.rows[0].score_id]);
       return (await c.query('SELECT * FROM requirements WHERE requirement_id=$1',[req.params.id])).rows[0];
     });res.json(updated);
   }catch(e){next(e);}
@@ -146,7 +146,7 @@ requirementRouter.post('/requirements/:id/status',allow('NGO','ADMIN'),async(req
       await c.query('UPDATE requirements SET status=$2,fulfilled_qty=$3,not_feasible_reason=$4,assigned_org_id=CASE WHEN $5 THEN NULL ELSE assigned_org_id END,completed_at=CASE WHEN $2=\'COMPLETED\' THEN now() ELSE NULL END,version=version+1 WHERE requirement_id=$1',[req.params.id,target,fulfilled,notFeasible??null,resetAssignment]);
       if(req.principal!.role==='NGO'&&['ACCEPTED','IN_PROGRESS','PARTIALLY_COMPLETED'].includes(r.status)&&r.assigned_org_id) await c.query('INSERT INTO interventions(requirement_id,org_id,action_description,status_at_entry,updated_by,comments) VALUES($1,$2,$3,$4,$5,$6)',[req.params.id,r.assigned_org_id,body.action_description??`Status changed to ${target}`,target,req.principal!.userId,body.comments??null]);
       await c.query('INSERT INTO requirement_status_events(requirement_id,old_status,new_status,actor_id) VALUES($1,$2,$3,$4)',[req.params.id,r.status,target,req.principal!.userId]);
-      await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Requirement',$1,'STATUS_CHANGE',$2,jsonb_build_object('status',$3),jsonb_build_object('status',$4,'fulfilled_qty',$5,'reason',$6,'comments',$7))",[req.params.id,req.principal!.userId,r.status,target,fulfilled,body.reason??null,body.comments??null]);
+      await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Requirement',$1,'STATUS_CHANGE',$2,jsonb_build_object('status',$3::text),jsonb_build_object('status',$4::text,'fulfilled_qty',$5::integer,'reason',$6::text,'comments',$7::text))",[req.params.id,req.principal!.userId,r.status,target,fulfilled,body.reason??null,body.comments??null]);
       return (await c.query('SELECT * FROM requirements WHERE requirement_id=$1',[req.params.id])).rows[0];
     });
     res.json(updated);
@@ -169,12 +169,12 @@ requirementRouter.post('/requirements/:id/feedback',allow('SCHOOL','NGO','ADMIN'
         if(req.principal!.role!=='NGO'||r.org_user_id!==req.principal!.userId) throw new ApiError(403,'FORBIDDEN','Only the assigned organization can submit NGO feedback.');
       } else if(req.principal!.role!=='ADMIN') throw new ApiError(403,'FORBIDDEN','Only an Admin can submit Admin feedback.');
       const f=await c.query('INSERT INTO feedback(requirement_id,source,confirmation,comments,evidence_url) VALUES($1,$2,$3,$4,$5) RETURNING *',[req.params.id,source,source==='SCHOOL'?body.confirmation:null,body.comments??null,body.evidence_url??null]);
-      await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,new_value) VALUES('Feedback',$1,'CREATE',$2,jsonb_build_object('requirement_id',$3,'source',$4,'confirmation',$5,'comments',$6))",[f.rows[0].feedback_id,req.principal!.userId,req.params.id,source,body.confirmation??null,body.comments??null]);
+      await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,new_value) VALUES('Feedback',$1,'CREATE',$2,jsonb_build_object('requirement_id',$3::text,'source',$4::text,'confirmation',$5::text,'comments',$6::text))",[f.rows[0].feedback_id,req.principal!.userId,req.params.id,source,body.confirmation??null,body.comments??null]);
       if(source==='SCHOOL'){
         const target=body.confirmation==='CONFIRMED'?'CLOSED':'DISPUTED';
         await c.query('UPDATE requirements SET status=$2,version=version+1 WHERE requirement_id=$1',[req.params.id,target]);
         await c.query('INSERT INTO requirement_status_events(requirement_id,old_status,new_status,actor_id) VALUES($1,$2,$3,$4)',[req.params.id,r.status,target,req.principal!.userId]);
-        await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Requirement',$1,'STATUS_CHANGE',$2,jsonb_build_object('status',$3),jsonb_build_object('status',$4,'feedback_id',$5))",[req.params.id,req.principal!.userId,r.status,target,f.rows[0].feedback_id]);
+        await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Requirement',$1,'STATUS_CHANGE',$2,jsonb_build_object('status',$3::text),jsonb_build_object('status',$4::text,'feedback_id',$5::text))",[req.params.id,req.principal!.userId,r.status,target,f.rows[0].feedback_id]);
       }
       return f.rows[0];
     });

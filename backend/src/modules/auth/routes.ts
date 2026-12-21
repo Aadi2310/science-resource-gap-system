@@ -28,7 +28,7 @@ authRouter.post('/register', async (req, res, next) => {
         const p = z.object({ org_name:z.string().min(1),registration_number:z.string().optional(),focus_areas:z.array(z.string()).optional(),service_districts:z.array(z.string()).optional() }).parse(body.profile);
         await c.query('INSERT INTO organizations(user_id,org_name,registration_number,focus_areas,service_districts) VALUES($1,$2,$3,$4,$5)', [id,p.org_name,p.registration_number ?? null,p.focus_areas ?? null,p.service_districts ?? null]);
       }
-      await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,new_value) VALUES('User',$1,'CREATE',$1,jsonb_build_object('role',$2))", [id,body.role]);
+      await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,new_value) VALUES('User',$1,'CREATE',$1,jsonb_build_object('role',$2::text))", [id,body.role]);
       return id;
     });
     res.status(201).json({ user_id: result, role: body.role });
