@@ -31,7 +31,11 @@ const ssl = isRemote
   : undefined;
 export const pool = new Pool({
   connectionString: connectionStringWithoutSslOptions(env.databaseUrl),
-  max: 20,
+  // Serverless instances should keep a very small client pool. Supabase's
+  // transaction pooler handles sharing across Vercel instances; opening 20
+  // client sockets per instance adds cold-start latency and can exhaust it.
+  max: process.env.VERCEL ? 1 : 20,
+  ...(process.env.VERCEL ? { allowExitOnIdle: true } : {}),
   ssl,
 });
 
