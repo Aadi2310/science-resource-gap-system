@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronDown, Search } from 'lucide-react';
 import { api, apiMode } from '../api/client';
 import { mockSchools } from '../api/mock';
 import { useAsync } from '../hooks/useAsync';
+import { useAuth } from '../auth/AuthContext';
 import type { Requirement, SchoolResource } from '../types';
 import {
   GovAlert,
@@ -29,10 +30,11 @@ import {
 // ─── Science Resource Gap Analysis Page ──────────────────────────────────────
 
 export function GapAnalysisPage() {
+  const { user } = useAuth();
   const [searchParams] = useSearchParams();
-  const [schoolId, setSchoolId] = useState(
-    searchParams.get('school') ?? (apiMode === 'mock' ? 'sch-001' : ''),
-  );
+  const [schoolInput, setSchoolInput] = useState(searchParams.get('school') ?? '');
+  const [selectedSchool, setSelectedSchool] = useState(searchParams.get('school') ?? (apiMode === 'mock' ? 'sch-001' : ''));
+  const schoolId = user?.role === 'SCHOOL' ? (user.school_id ?? '') : selectedSchool;
 
   const history = useAsync(
     () =>
@@ -44,6 +46,15 @@ export function GapAnalysisPage() {
     [schoolId],
   );
 
+  // Refresh while the page is visible so newly verified assessments appear.
+  useEffect(() => {
+    if (!schoolId || apiMode !== 'live') return;
+    const refresh = () => { if (document.visibilityState === 'visible') history.reload(); };
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
+  }, [schoolId, history.reload]);
+
   type RawHistory = {
     assessments?: Array<{
       assessment_id: string;
@@ -53,6 +64,8 @@ export function GapAnalysisPage() {
         | SchoolResource
         | {
             school_resource: SchoolResource;
+            resource_name?: string;
+            category_name?: string;
             gap?: { gap_qty: number; gap_ratio: number } | null;
             resource_state?: 'Adequate' | 'Gap';
           }
@@ -60,23 +73,38 @@ export function GapAnalysisPage() {
     }>;
   };
   const raw = history.data as RawHistory | null;
-  const latest = [...(raw?.assessments ?? [])]
+  const verified = [...(raw?.assessments ?? [])]
     .filter((a) => a.status === 'VERIFIED')
-    .sort((a, b) => b.assessment_date.localeCompare(a.assessment_date))[0];
+    .sort((a, b) => b.assessment_date.localeCompare(a.assessment_date));
+  const latest = verified[0];
 
   const rows = (latest?.resources ?? []).map((item) => {
     if ('school_resource' in item) {
       return {
         ...item.school_resource,
+        resource_name: item.resource_name,
+        category_name: item.category_name,
         gap: item.gap,
         resource_state: item.resource_state,
       };
     }
     return item as SchoolResource & {
+      category_name?: string;
       gap?: { gap_qty: number; gap_ratio: number } | null;
       resource_state?: 'Adequate' | 'Gap';
     };
   });
+  const monthly = new Map<string, number>();
+  for (const assessment of verified) {
+    const month = assessment.assessment_date.slice(0, 7);
+    if (monthly.has(month)) continue;
+    const total = (assessment.resources ?? []).reduce((sum, item) => {
+      const resource = 'school_resource' in item ? item.school_resource : item;
+      return sum + Math.max(0, Number(resource.required_qty) - Number(resource.functional_qty));
+    }, 0);
+    monthly.set(month, total);
+  }
+  const trend = [...monthly].sort(([a], [b]) => a.localeCompare(b)).map(([month, gap]) => ({ month, gap }));
 
   return (
     <>
@@ -92,13 +120,16 @@ export function GapAnalysisPage() {
       )}
 
       <GovFilterPanel>
-        {apiMode === 'mock' ? (
+        {user?.role === 'SCHOOL' ? (
+          <div><p className="text-sm font-semibold">{user.school_name || 'Your school'}</p>
+            <p className="text-xs text-[#4b6077]">{user.udise_code ? `UDISE: ${user.udise_code}` : 'School assessment overview'}</p></div>
+        ) : apiMode === 'mock' ? (
           <GovField label="Select School Institution" htmlFor="gap-school">
             <select
               id="gap-school"
               className={inputCls}
               value={schoolId}
-              onChange={(e) => setSchoolId(e.target.value)}
+              onChange={(e) => setSelectedSchool(e.target.value)}
             >
               {mockSchools.map((s) => (
                 <option key={s.school_id} value={s.school_id}>
@@ -108,27 +139,32 @@ export function GapAnalysisPage() {
             </select>
           </GovField>
         ) : (
+          <form onSubmit={(e) => { e.preventDefault(); setSelectedSchool(schoolInput.trim()); }} className="flex items-end gap-3">
           <GovField label="Enter School Identification Code" htmlFor="gap-school">
             <input
               id="gap-school"
               className={inputCls}
-              value={schoolId}
-              onChange={(e) => setSchoolId(e.target.value)}
+              value={schoolInput}
+              onChange={(e) => setSchoolInput(e.target.value)}
               placeholder="Enter a school ID or UDISE code"
             />
           </GovField>
+          <button type="submit" className="rounded bg-[#0f3460] px-4 py-2 text-white">Load school</button>
+          </form>
         )}
       </GovFilterPanel>
 
       {history.error && <GovAlert tone="error" className="mb-4">{history.error}</GovAlert>}
+      {user?.role === 'SCHOOL' && !schoolId && (
+        <GovAlert tone="warning" className="mb-4">Your account has no assigned school. Contact your administrator to link the school profile.</GovAlert>
+      )}
 
       {/* ── Category deficit bar chart + trend line ────────────────────────── */}
       {(() => {
         // Build per-category gap totals from the latest verified assessment rows
         const catMap: Record<string, { required: number; gap: number }> = {};
         rows.forEach((r) => {
-          // Derive a category label from the resource name (first two words as proxy)
-          const cat = r.resource_name?.split(' ').slice(0, 2).join(' ') ?? 'Other';
+          const cat = r.category_name ?? 'Other';
           catMap[cat] ??= { required: 0, gap: 0 };
           catMap[cat].required += r.required_qty ?? 0;
           catMap[cat].gap      += r.gap?.gap_qty ?? 0;
@@ -161,7 +197,7 @@ export function GapAnalysisPage() {
 
             <LineChartCard
               label="Total gap quantity — monthly trend"
-              data={[]}
+              data={trend}
               xKey="month"
               series={[
                 { dataKey: 'gap', name: 'Total deficit units', color: CHART_COLORS.primary },
@@ -253,7 +289,7 @@ export function GapAnalysisPage() {
           />
         </GovCard>
       ) : (
-        !history.loading &&
+        schoolId && !history.loading &&
         !history.error && (
           <GovAlert tone="info">
             No verified physical assessment is available for this school yet. Science resource gap analysis will appear once a field coordinator or school assessment has been verified.
