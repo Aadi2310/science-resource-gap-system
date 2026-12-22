@@ -5,7 +5,7 @@ import { api, apiMode } from '../api/client';
 import { mockSchools } from '../api/mock';
 import { useAsync, useLiveRefresh } from '../hooks/useAsync';
 import { useAuth } from '../auth/AuthContext';
-import { loadActivity, loadRequirements } from '../data/liveAnalytics';
+import { loadActivity, loadRequirements, loadSchools } from '../data/liveAnalytics';
 import type { Requirement, SchoolResource } from '../types';
 import {
   GovAlert,
@@ -38,13 +38,16 @@ export function GapAnalysisPage() {
 }
 
 function PortfolioGapAnalysisPage() {
-  const [school, setSchool] = useState('');
+  const { user } = useAuth();
+  const [school, setSchool] = useState<string | null>(null);
   const requirements = useAsync(() => loadRequirements());
+  const schoolDirectory = useAsync(loadSchools);
   const activity = useAsync(() => loadActivity(requirements.data ?? []), [requirements.data]);
-  useLiveRefresh(requirements.reload, activity.reload);
+  useLiveRefresh(requirements.reload, schoolDirectory.reload, activity.reload);
   const all = requirements.data ?? [];
-  const schools = [...new Map(all.map((r) => [r.school_id, r.school_name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  const rows = school ? all.filter((r) => r.school_id === school) : all;
+  const schools = (schoolDirectory.data ?? []).map((s) => [s.school_id, s.school_name] as const).sort((a, b) => a[1].localeCompare(b[1]));
+  const selectedSchool = school ?? (requirements.data?.length === 0 && (user?.role === 'ADMIN' || user?.role === 'FIELD_COORDINATOR') ? schools[0]?.[0] ?? '' : '');
+  const rows = selectedSchool ? all.filter((r) => r.school_id === selectedSchool) : all;
   const categories = new Map<string, number>();
   const priorities = new Map<string, number>();
   const months = new Map<string, number>();
@@ -60,14 +63,18 @@ function PortfolioGapAnalysisPage() {
     <GovPageHeader title="Science Resource Gap Analysis" description="Verified resource requirements available to your profile." />
     <GovFilterPanel>
       <GovField label="School" htmlFor="portfolio-school">
-        <select id="portfolio-school" className={inputCls} value={school} onChange={(e) => setSchool(e.target.value)}>
+        <select id="portfolio-school" className={inputCls} value={selectedSchool} onChange={(e) => setSchool(e.target.value)}>
           <option value="">All available schools</option>
           {schools.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
       </GovField>
     </GovFilterPanel>
+    {schoolDirectory.error && <GovAlert tone="warning">School directory could not be loaded. <button className="underline" onClick={schoolDirectory.reload}>Retry</button></GovAlert>}
+    {selectedSchool && (user?.role === 'ADMIN' || user?.role === 'FIELD_COORDINATOR') && <SchoolGapAnalysisPage key={selectedSchool} schoolOverride={selectedSchool} embedded />}
+    {requirements.data?.length === 0 && !selectedSchool && <GovAlert tone="info" className="mb-4">No verified resource requirements are available in this view. Select a school to see its assessment status where available.</GovAlert>}
     {requirements.loading && !requirements.data && <GovAlert tone="info">Loading resource requirements…</GovAlert>}
     {requirements.error && <GovAlert tone="error">{requirements.error} <button className="underline" onClick={requirements.reload}>Retry</button></GovAlert>}
+    {(!selectedSchool || user?.role === 'NGO') && <>
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 my-5">
       <BarChartCard label="Deficit units by resource category" data={[...categories].map(([name, gap]) => ({ name, gap }))} categoryKey="name"
         series={[{ dataKey: 'gap', name: 'Deficit units', color: CHART_COLORS.red }]} height={250} />
@@ -88,16 +95,18 @@ function PortfolioGapAnalysisPage() {
     <GovCard><CardHeader title="Recent recorded activity" subtitle="Interventions and requirement records" /><CardBody>
       <ActivityTimeline items={activity.data ?? []} />
     </CardBody></GovCard>
+    </>}
   </>;
 }
 
-function SchoolGapAnalysisPage() {
+function SchoolGapAnalysisPage({ schoolOverride, embedded = false }: { schoolOverride?: string; embedded?: boolean }) {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const ownSchools = useAsync(() => user?.role === 'SCHOOL' && !user.school_id ? loadSchools() : Promise.resolve([]), [user?.role, user?.school_id]);
   const [searchParams] = useSearchParams();
   const [schoolInput, setSchoolInput] = useState(searchParams.get('school') ?? '');
   const [selectedSchool, setSelectedSchool] = useState(searchParams.get('school') ?? (apiMode === 'mock' ? 'sch-001' : ''));
-  const schoolId = user?.role === 'SCHOOL' ? (user.school_id ?? '') : selectedSchool;
+  const schoolId = schoolOverride ?? (user?.role === 'SCHOOL' ? (user.school_id || ownSchools.data?.[0]?.school_id || '') : selectedSchool);
 
   const history = useAsync(
     () =>
@@ -176,10 +185,10 @@ function SchoolGapAnalysisPage() {
 
   return (
     <>
-      <GovPageHeader
+      {!embedded && <GovPageHeader
         title="Science Resource Gap Analysis"
         description="Institutional deficit evaluation comparing mandatory curriculum norms against available functional lab equipment."
-      />
+      />}
 
       {apiMode === 'live' && (
         <GovAlert tone="info" className="mb-4">
@@ -187,7 +196,7 @@ function SchoolGapAnalysisPage() {
         </GovAlert>
       )}
 
-      <GovFilterPanel>
+      {!embedded && <GovFilterPanel>
         {user?.role === 'SCHOOL' ? (
           <div><p className="text-sm font-semibold">{user.school_name || 'Your school'}</p>
             <p className="text-xs text-[#4b6077]">{user.udise_code ? `UDISE: ${user.udise_code}` : 'School assessment overview'}</p></div>
@@ -220,7 +229,7 @@ function SchoolGapAnalysisPage() {
           <button type="submit" className="rounded bg-[#0f3460] px-4 py-2 text-white">Load school</button>
           </form>
         )}
-      </GovFilterPanel>
+      </GovFilterPanel>}
 
       {history.loading && schoolId && !history.data && <GovAlert tone="info" className="mb-4">Loading school assessment history…</GovAlert>}
       {history.error && <GovAlert tone="error" className="mb-4">{history.error} <button type="button" className="ml-2 underline" onClick={history.reload}>Retry</button></GovAlert>}
