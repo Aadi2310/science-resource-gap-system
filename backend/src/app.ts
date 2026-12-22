@@ -9,23 +9,38 @@ import { taskRouter } from './modules/tasks/routes';
 import { authenticate } from './middleware/auth';
 import { errorHandler } from './shared/errors';
 import { pool } from './db/pool';
+import { env } from './config/env';
 
 export const app=express();
 app.disable('x-powered-by');
+app.use((_req,res,next)=>{
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('X-Frame-Options','DENY');
+  res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy','same-origin');
+  if(env.nodeEnv==='production') res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');
+  next();
+});
 app.use(cors({
   origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
   credentials: true,
 }));
 app.use(express.json({limit:'1mb'}));
-app.get('/health',async(_req,res)=>{try{await pool.query('SELECT 1');res.json({status:'ok'});}catch{res.status(503).json({status:'unavailable'});}});
-app.get('/ready', async (_req, res) => {
+const healthCheck=async(_req:import('express').Request,res:import('express').Response)=>{
+  try { await pool.query('SELECT 1'); res.json({ status: 'ok' }); }
+  catch { res.status(503).json({ status: 'unavailable' }); }
+};
+const readinessCheck=async(_req:import('express').Request,res:import('express').Response)=>{
   try {
     await pool.query('SELECT 1');
     res.json({ status: 'ready', checks: { database: 'ok' } });
   } catch {
     res.status(503).json({ status: 'unavailable' });
   }
-});
+};
+app.get('/health',healthCheck);
+app.get(['/ready','/api/v1/health'],readinessCheck);
 app.use('/api/v1/auth',authRouter);
 app.use('/api/v1',schoolRouter);
 app.use('/api/v1',requirementRouter);

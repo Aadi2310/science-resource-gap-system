@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 /** Close due requirements once per transaction after acquiring the shared job lock. */
 export async function closeCompletedRequirements(client: Pick<PoolClient, 'query'>, autoCloseDays: number) {
   const lock = await client.query('SELECT pg_try_advisory_xact_lock(774205, 1) AS acquired');
-  if (!lock.rows[0]?.acquired) return;
+  if (!lock.rows[0]?.acquired) return 0;
 
   const due = await client.query(
     `SELECT requirement_id, assigned_org_id
@@ -35,4 +35,5 @@ export async function closeCompletedRequirements(client: Pick<PoolClient, 'query
       [requirement.requirement_id],
     );
   }
+  return due.rows.length;
 }

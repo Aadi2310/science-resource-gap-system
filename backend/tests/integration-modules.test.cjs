@@ -100,6 +100,25 @@ test('school details are limited to the owning school account', async () => {
   await assertStatus(`/api/v1/schools/${schoolId}`, 'NGO', 403);
 });
 
+test('school directory is scoped by role and omits private fields for NGOs', async () => {
+  const schoolResponse = await assertStatus('/api/v1/schools?page=1&page_size=100', 'SCHOOL', 200);
+  const schoolRows = (await schoolResponse.json()).data;
+  assert.ok(schoolRows.every((row) => row.school_id === schoolId));
+
+  const coordinatorResponse = await assertStatus('/api/v1/schools?page=1&page_size=100', 'FIELD_COORDINATOR', 200);
+  const coordinatorRows = (await coordinatorResponse.json()).data;
+  assert.ok(coordinatorRows.every((row) => coordinatorSchoolIds.has(row.school_id)));
+
+  const ngoResponse = await assertStatus('/api/v1/schools?page=1&page_size=100', 'NGO', 200);
+  const ngoRows = (await ngoResponse.json()).data;
+  assert.ok(ngoRows.every((row) => row.verification_status === 'VERIFIED'));
+  for (const row of ngoRows) {
+    for (const privateField of ['user_id', 'address', 'contact_person', 'contact_phone', 'latitude', 'longitude']) {
+      assert.equal(Object.hasOwn(row, privateField), false, `NGO school rows must omit ${privateField}`);
+    }
+  }
+});
+
 test('requirement list data is scoped to the current school and coordinator assignments', async () => {
   const schoolResponse = await assertStatus('/api/v1/requirements?page=1&page_size=100', 'SCHOOL', 200);
   const schoolRows = (await schoolResponse.json()).data;
@@ -121,6 +140,23 @@ test('requirement list data is scoped to the current school and coordinator assi
     `, [ids]);
     assert.equal(verified.rowCount, new Set(ids).size, 'NGO results must be verified schools with a verified assessment');
   }
+});
+
+test('reading a requirement detail does not change its workflow state', async () => {
+  const candidate = await pool.query(`
+    SELECT r.requirement_id,r.status,r.version
+    FROM requirements r JOIN schools s USING(school_id)
+    WHERE r.status='OPEN' AND s.verification_status='VERIFIED'
+      AND EXISTS (SELECT 1 FROM assessments a WHERE a.school_id=s.school_id AND a.status='VERIFIED')
+    ORDER BY r.created_at LIMIT 1
+  `);
+  if (!candidate.rowCount) return;
+
+  const before = candidate.rows[0];
+  await assertStatus(`/api/v1/requirements/${before.requirement_id}`, 'NGO', 200);
+  const after = await pool.query('SELECT status,version FROM requirements WHERE requirement_id=$1', [before.requirement_id]);
+  assert.equal(after.rows[0].status, before.status);
+  assert.equal(after.rows[0].version, before.version);
 });
 
 test('paged modules return stable response shapes and reject invalid page boundaries', async () => {

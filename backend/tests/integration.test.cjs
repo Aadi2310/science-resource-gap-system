@@ -49,6 +49,11 @@ test('health and authentication boundaries return the documented status codes', 
   const health = await get('/health');
   assert.equal(health.status, 200);
   assert.deepEqual(await json(health), { status: 'ok' });
+  const deployedHealth = await get('/api/v1/health');
+  assert.equal(deployedHealth.status, 200);
+  assert.equal((await json(deployedHealth)).status, 'ready');
+  assert.equal(deployedHealth.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(deployedHealth.headers.get('x-frame-options'), 'DENY');
   assert.equal((await get('/api/v1/session')).status, 401);
   assert.equal((await get('/api/v1/schools')).status, 401);
 });

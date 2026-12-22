@@ -14,46 +14,35 @@ const schoolInput = z.object({ school_name:z.string().min(1).max(255),udise_code
 schoolRouter.get('/schools',async(req,res,next)=>{
   try {
     const {page,pageSize,offset}=pagination(req);
-    const search=req.query.search?String(req.query.search):'';
-    const district=req.query.district?String(req.query.district):undefined;
-    const verification_status=req.query.verification_status?String(req.query.verification_status):undefined;
-    
-    let whereClause='WHERE 1=1';
-    let countWhereClause='WHERE 1=1';
-    const params:any[]=[pageSize,offset];
-    const countParams: unknown[]=[];
-    let paramIndex=3;
-    let countParamIndex=1;
-    
-    if(search){
-      whereClause+=` AND (school_name ILIKE $${paramIndex} OR udise_code ILIKE $${paramIndex})`;
-      const value=`%${search}%`;
-      params.push(value);
-      countWhereClause+=` AND (school_name ILIKE $${countParamIndex} OR udise_code ILIKE $${countParamIndex})`;
-      countParams.push(value);
-      paramIndex++;
-      countParamIndex++;
+    const filters=z.object({
+      search:z.string().trim().max(200).optional(),
+      district:z.string().trim().min(1).max(100).optional(),
+      verification_status:z.enum(['PENDING','VERIFIED','REJECTED']).optional(),
+    }).parse(req.query);
+    const conditions:string[]=[];
+    const values:unknown[]=[];
+    const addCondition=(sql:(index:number)=>string,value:unknown)=>{
+      values.push(value);
+      conditions.push(sql(values.length));
+    };
+
+    if(req.principal!.role==='SCHOOL') addCondition(i=>`s.user_id=$${i}`,req.principal!.userId);
+    if(req.principal!.role==='FIELD_COORDINATOR') addCondition(i=>`EXISTS (SELECT 1 FROM field_coordinator_schools fcs WHERE fcs.school_id=s.school_id AND fcs.coordinator_user_id=$${i})`,req.principal!.userId);
+    if(req.principal!.role==='NGO') conditions.push("s.verification_status='VERIFIED'");
+    if(filters.search){
+      const value=`%${filters.search}%`;
+      addCondition(i=>`(s.school_name ILIKE $${i} OR coalesce(s.udise_code,'') ILIKE $${i})`,value);
     }
-    if(district){
-      whereClause+=` AND district=$${paramIndex}`;
-      params.push(district);
-      countWhereClause+=` AND district=$${countParamIndex}`;
-      countParams.push(district);
-      paramIndex++;
-      countParamIndex++;
-    }
-    if(verification_status){
-      whereClause+=` AND verification_status=$${paramIndex}`;
-      params.push(verification_status);
-      countWhereClause+=` AND verification_status=$${countParamIndex}`;
-      countParams.push(verification_status);
-      paramIndex++;
-      countParamIndex++;
-    }
-    
+    if(filters.district) addCondition(i=>`s.district=$${i}`,filters.district);
+    if(filters.verification_status) conditions.push(`s.verification_status='${filters.verification_status}'`);
+    const whereClause=conditions.length?`WHERE ${conditions.join(' AND ')}`:'';
+    const columns=req.principal!.role==='NGO'
+      ? 's.school_id,s.school_name,s.udise_code,s.school_type,s.district,s.state,s.student_strength_total,s.verification_status,s.created_at,s.updated_at'
+      : 's.*';
+    const limitIndex=values.length+1;
     const [list,count]=await Promise.all([
-      pool.query(`SELECT * FROM schools ${whereClause} ORDER BY created_at DESC LIMIT $1 OFFSET $2`,params),
-      pool.query(`SELECT count(*) FROM schools ${countWhereClause}`,countParams)
+      pool.query(`SELECT ${columns} FROM schools s ${whereClause} ORDER BY s.created_at DESC LIMIT $${limitIndex} OFFSET $${limitIndex+1}`,[...values,pageSize,offset]),
+      pool.query(`SELECT count(*) FROM schools s ${whereClause}`,values),
     ]);
     res.json(paged(list.rows,page,pageSize,count.rows[0].count));
   }catch(e){next(e);}

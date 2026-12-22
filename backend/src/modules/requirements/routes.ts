@@ -46,17 +46,6 @@ requirementRouter.get('/requirements/:id',allow('NGO','ADMIN','SCHOOL','FIELD_CO
     const row=q.rows[0];
     if((req.principal!.role==='SCHOOL'||req.principal!.role==='FIELD_COORDINATOR')&&!(await canAccessSchool(req.principal!.userId,req.principal!.role,row.school_id))) throw new ApiError(403,'FORBIDDEN','You cannot view this requirement.');
     if(req.principal!.role==='NGO'&&(row.school_verification!=='VERIFIED'||row.assessment_status!=='VERIFIED')) throw new ApiError(404,'NOT_FOUND','Requirement not found.');
-    if(req.principal!.role==='NGO'&&row.status==='OPEN'){
-      await inTransaction(async(c)=>{
-        const lock=await c.query('SELECT status,version FROM requirements WHERE requirement_id=$1 FOR UPDATE',[req.params.id]);
-        if(lock.rows[0]?.status==='OPEN'){
-          await c.query("UPDATE requirements SET status='UNDER_REVIEW',version=version+1 WHERE requirement_id=$1",[req.params.id]);
-          await c.query("INSERT INTO requirement_status_events(requirement_id,old_status,new_status,actor_id) VALUES($1,'OPEN','UNDER_REVIEW',$2)",[req.params.id,req.principal!.userId]);
-          await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,old_value,new_value) VALUES('Requirement',$1,'STATUS_CHANGE',$2,jsonb_build_object('status','OPEN'),jsonb_build_object('status','UNDER_REVIEW'))",[req.params.id,req.principal!.userId]);
-        }
-      });
-      row.status='UNDER_REVIEW'; row.version=Number(row.version)+1;
-    }
     res.json(row);
   }catch(e){next(e);}
 });

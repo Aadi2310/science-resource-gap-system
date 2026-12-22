@@ -1,6 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { closeCompletedRequirements } = require('../../dist/jobs/auto-close');
+const { isAuthorizedCron } = require('../../dist/jobs/cron-auth');
+
+test('cron authorization requires the configured bearer secret', () => {
+  assert.equal(isAuthorizedCron(undefined, 'a-secret-value'), false);
+  assert.equal(isAuthorizedCron('Bearer wrong-secret', 'a-secret-value'), false);
+  assert.equal(isAuthorizedCron('Bearer a-secret-value', undefined), false);
+  assert.equal(isAuthorizedCron('Bearer a-secret-value', 'a-secret-value'), true);
+});
 
 test('automatic closure skips work when another API instance owns the PostgreSQL advisory lock', async () => {
   const calls = [];

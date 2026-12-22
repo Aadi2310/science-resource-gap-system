@@ -8,7 +8,7 @@ A role-based portal for recording science resource gaps in schools, prioritizing
 - A PostgreSQL database, such as Supabase
 - The Supabase root CA certificate for verified remote database TLS
 
-Redis is not required. Hourly requirement auto-closure runs in the backend and uses a PostgreSQL advisory lock to avoid duplicate processing across API instances.
+Redis is not required. Local requirement auto-closure runs hourly in-process. Vercel runs the same job through a protected daily Cron at 03:00 UTC, using a PostgreSQL advisory lock to prevent overlapping executions.
 
 ## Local setup
 
@@ -59,7 +59,7 @@ Create the first administrator with `npm run seed:admin --prefix backend`; set t
 - NGO intervention workflows, reports, and audit history
 - Role-based access for schools, NGOs, administrators, and field coordinators
 - Administrator task assignment and field coordinator task lifecycle management
-- Hourly auto-close for requirements that have passed the school confirmation window
+- Automatic close after the school confirmation window (hourly locally; daily on Vercel)
 
 ## Tests and builds
 
@@ -95,4 +95,4 @@ The root build compiles both packages. The repository's `vercel.json` makes Verc
 
 The root `api/[...path].ts` entry deploys the Express API as a Vercel Function at the same origin. The frontend defaults to `/api/v1`, so login and API calls use this function without a separate API URL. Add these backend variables in Vercel Project Settings → Environment Variables for Production (and Preview if needed): `DATABASE_URL`, `DATABASE_SSL_CA` (the full Supabase root CA PEM), `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`. Set `NODE_ENV=production`; generate distinct JWT secrets of at least 32 characters. `PORT` is not needed on Vercel. Keep the database URL and JWT secrets server-side; do not use `VITE_` names for them. Redeploy after adding or changing variables.
 
-The Vercel Function does not keep the backend process alive between requests, so its in-process hourly auto-close scheduler does not run reliably there. Use a persistent Node backend if that scheduled task is required, or move the task to a protected scheduled function before relying on it in production.
+For Vercel, set `DATABASE_URL` to Supabase Dashboard → Connect → Transaction pooler (port 6543). Supabase direct database endpoints are IPv6-only unless the project has IPv4 enabled, while Vercel functions use IPv4. Set `CRON_SECRET` in Vercel Production to a random, header-safe secret of at least 16 characters. Vercel calls the protected `/api/cron/auto-close` endpoint daily; the endpoint returns 503 until the secret is configured. The local Node server continues to use its hourly in-process scheduler.
