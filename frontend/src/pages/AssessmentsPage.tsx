@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Building2, Eye, X } from 'lucide-react';
 import { api, apiMode } from '../api/client';
@@ -607,6 +607,11 @@ export function AssessmentFormPage() {
   const [entries, setEntries] = useState<Entry[]>([emptyEntry()]);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [createdAssessmentId, setCreatedAssessmentId] = useState('');
+  // Keep the same key when the browser loses a response, so a retry returns
+  // the already-created draft instead of inserting a duplicate assessment.
+  const idempotencyKey = useRef(crypto.randomUUID());
 
   const categories = useAsync(() => api.resources.categories());
   const categoryRows = categories.data?.data ?? [];
@@ -649,15 +654,23 @@ export function AssessmentFormPage() {
       return;
     }
 
+    setIsSaving(true);
     try {
       const result = await api.assessments.create(schoolId, {
-        idempotency_key: crypto.randomUUID(),
+        idempotency_key: idempotencyKey.current,
         assessment_date: date,
         resources: clean,
       });
+      setCreatedAssessmentId(result.assessment_id);
       setMsg(`Draft assessment ${result.assessment_id} created successfully. You can now submit it for verification.`);
     } catch (e2) {
-      setError(e2 instanceof Error ? e2.message : 'The assessment could not be saved.');
+      setError(
+        e2 instanceof TypeError && e2.message === 'Failed to fetch'
+          ? 'The connection was interrupted before the save could be confirmed. Retry this save; the request uses the same idempotency key, so it will not create a duplicate draft.'
+          : e2 instanceof Error ? e2.message : 'The assessment could not be saved.'
+      );
+    } finally {
+      setIsSaving(false);
     }
   }
 
@@ -676,6 +689,13 @@ export function AssessmentFormPage() {
       {categories.error && <GovAlert tone="warning" className="mb-4">{categories.error}</GovAlert>}
       {error && <GovAlert tone="error" className="mb-4">{error}</GovAlert>}
       {msg && <GovAlert tone="success" className="mb-4">{msg}</GovAlert>}
+      {createdAssessmentId && (
+        <div className="mb-4 flex justify-end">
+          <GovButton variant="secondary" type="button" onClick={() => navigate('/assessments')}>
+            View saved assessments
+          </GovButton>
+        </div>
+      )}
 
       <form onSubmit={save} className="space-y-5">
         {/* Assessment Metadata */}
@@ -884,8 +904,8 @@ export function AssessmentFormPage() {
               <GovButton variant="secondary" type="button" onClick={() => navigate('/assessments')}>
                 Cancel
               </GovButton>
-              <GovButton variant="primary" type="submit">
-                Save Draft Assessment
+              <GovButton variant="primary" type="submit" disabled={isSaving || Boolean(createdAssessmentId)}>
+                {isSaving ? 'Saving assessment…' : createdAssessmentId ? 'Draft Assessment Saved' : 'Save Draft Assessment'}
               </GovButton>
             </div>
           </CardBody>

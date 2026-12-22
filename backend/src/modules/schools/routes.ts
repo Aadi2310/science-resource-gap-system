@@ -5,6 +5,7 @@ import { allow, authenticate, canAccessSchool } from '../../middleware/auth';
 import { ApiError } from '../../shared/errors';
 import { pagination, paged } from '../../shared/pagination';
 import { verifyAssessment } from '../scoring/recompute';
+import { isEarlierAssessmentDate } from './assessment-date';
 
 export const schoolRouter = Router();
 schoolRouter.use(authenticate);
@@ -111,9 +112,11 @@ schoolRouter.post('/schools/:id/assessments',allow('SCHOOL','FIELD_COORDINATOR')
       if(!school.rowCount) throw new ApiError(404,'NOT_FOUND','School not found.');
       const duplicate=await c.query('SELECT * FROM assessments WHERE school_id=$1 AND idempotency_key=$2',[req.params.id,p.idempotency_key]);
       if(duplicate.rowCount) return {row:duplicate.rows[0],duplicate:true};
-      const latest=await c.query('SELECT assessment_id,assessment_date FROM assessments WHERE school_id=$1 ORDER BY assessment_date DESC,created_at DESC LIMIT 1',[req.params.id]);
-      if(latest.rowCount && p.assessment_date < String(latest.rows[0].assessment_date).slice(0,10)) {
-        const latestAssessmentDate=String(latest.rows[0].assessment_date).slice(0,10);
+      // Format DATE in PostgreSQL so pg's local-time Date conversion cannot
+      // shift the calendar day or turn it into a locale string before comparison.
+      const latest=await c.query(`SELECT assessment_id,to_char(assessment_date,'YYYY-MM-DD') AS assessment_date FROM assessments WHERE school_id=$1 ORDER BY assessment_date DESC,created_at DESC LIMIT 1`,[req.params.id]);
+      if(latest.rowCount && isEarlierAssessmentDate(p.assessment_date,latest.rows[0].assessment_date)) {
+        const latestAssessmentDate=latest.rows[0].assessment_date;
         throw new ApiError(409,'CONFLICT',`This assessment date is earlier than the latest recorded assessment (${latestAssessmentDate}). Choose that date or a later date.`,{latest_assessment_date:latestAssessmentDate});
       }
       const count=await c.query('SELECT coalesce(max(version_number),0)+1 AS n FROM assessments WHERE school_id=$1',[req.params.id]);
