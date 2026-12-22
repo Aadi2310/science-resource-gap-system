@@ -31,6 +31,7 @@ import {
 
 export function GapAnalysisPage() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [schoolInput, setSchoolInput] = useState(searchParams.get('school') ?? '');
   const [selectedSchool, setSelectedSchool] = useState(searchParams.get('school') ?? (apiMode === 'mock' ? 'sch-001' : ''));
@@ -73,25 +74,30 @@ export function GapAnalysisPage() {
     }>;
   };
   const raw = history.data as RawHistory | null;
-  const verified = [...(raw?.assessments ?? [])]
-    .filter((a) => a.status === 'VERIFIED')
+  const assessments = [...(raw?.assessments ?? [])]
     .sort((a, b) => b.assessment_date.localeCompare(a.assessment_date));
-  const latest = verified[0];
+  const verified = assessments.filter((a) => a.status === 'VERIFIED');
+  const latest = verified[0] ?? assessments.find((a) => a.status === 'SUBMITTED' || a.status === 'DRAFT');
+  const isPreview = Boolean(latest && latest.status !== 'VERIFIED');
 
   const rows = (latest?.resources ?? []).map((item) => {
-    if ('school_resource' in item) {
-      return {
+    const resource = 'school_resource' in item ? {
         ...item.school_resource,
         resource_name: item.resource_name,
         category_name: item.category_name,
         gap: item.gap,
         resource_state: item.resource_state,
-      };
-    }
-    return item as SchoolResource & {
+      } : item as SchoolResource & {
       category_name?: string;
       gap?: { gap_qty: number; gap_ratio: number } | null;
       resource_state?: 'Adequate' | 'Gap';
+    };
+    const required = Number(resource.required_qty);
+    const gapQty = Math.max(required - Number(resource.functional_qty), 0);
+    return {
+      ...resource,
+      gap: resource.gap ?? { gap_qty: gapQty, gap_ratio: required > 0 ? gapQty / required : 0 },
+      resource_state: resource.resource_state ?? (gapQty > 0 ? 'Gap' as const : 'Adequate' as const),
     };
   });
   const monthly = new Map<string, number>();
@@ -115,7 +121,7 @@ export function GapAnalysisPage() {
 
       {apiMode === 'live' && (
         <GovAlert tone="info" className="mb-4">
-          Deficits are computed strictly against verified assessments. Records below reflect the most recent verified inspection.
+          Official deficits use verified assessments. When none are verified, the latest draft or submission is shown as a preview.
         </GovAlert>
       )}
 
@@ -154,9 +160,16 @@ export function GapAnalysisPage() {
         )}
       </GovFilterPanel>
 
-      {history.error && <GovAlert tone="error" className="mb-4">{history.error}</GovAlert>}
+      {history.loading && schoolId && !history.data && <GovAlert tone="info" className="mb-4">Loading school assessment history…</GovAlert>}
+      {history.error && <GovAlert tone="error" className="mb-4">{history.error} <button type="button" className="ml-2 underline" onClick={history.reload}>Retry</button></GovAlert>}
       {user?.role === 'SCHOOL' && !schoolId && (
         <GovAlert tone="warning" className="mb-4">Your account has no assigned school. Contact your administrator to link the school profile.</GovAlert>
+      )}
+      {isPreview && latest && (
+        <GovAlert tone="warning" className="mb-4">
+          Preview of the latest {latest.status.toLowerCase()} assessment. These figures become official after Admin verification.{' '}
+          <button type="button" className="underline" onClick={() => navigate('/assessments')}>Open assessments</button>
+        </GovAlert>
       )}
 
       {/* ── Category deficit bar chart + trend line ────────────────────────── */}
@@ -182,7 +195,7 @@ export function GapAnalysisPage() {
         return (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 mb-5">
             <BarChartCard
-              label="Resource deficit by category — functional vs. gap"
+              label={isPreview ? 'Provisional deficit by category' : 'Resource deficit by category — functional vs. gap'}
               data={catData}
               categoryKey="name"
               series={[
@@ -196,7 +209,7 @@ export function GapAnalysisPage() {
             />
 
             <LineChartCard
-              label="Total gap quantity — monthly trend"
+              label="Verified gap quantity — monthly trend"
               data={trend}
               xKey="month"
               series={[
@@ -213,8 +226,8 @@ export function GapAnalysisPage() {
       {latest ? (
         <GovCard>
           <CardHeader
-            title="Curriculum Resource Norms vs Functional Inventory"
-            subtitle={`Assessment Ref: ${latest.assessment_id} · Inspected on ${latest.assessment_date} · Status: Verified`}
+            title={isPreview ? 'Provisional Resource Gap Preview' : 'Curriculum Resource Norms vs Functional Inventory'}
+            subtitle={`Assessment Ref: ${latest.assessment_id} · Inspected on ${latest.assessment_date} · Status: ${latest.status}`}
           />
           <GovTable
             rows={rows}
@@ -292,7 +305,8 @@ export function GapAnalysisPage() {
         schoolId && !history.loading &&
         !history.error && (
           <GovAlert tone="info">
-            No verified physical assessment is available for this school yet. Science resource gap analysis will appear once a field coordinator or school assessment has been verified.
+            No assessment is available for this school yet.
+            {user?.role === 'SCHOOL' && <button type="button" className="ml-2 underline" onClick={() => navigate(`/assessments/new?school=${encodeURIComponent(schoolId)}`)}>Record an assessment</button>}
           </GovAlert>
         )
       )}
