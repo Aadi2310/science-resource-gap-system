@@ -12,7 +12,6 @@
     "test:integration": "npm run build && node --test tests/integration.test.cjs tests/integration-modules.test.cjs",
     "migrate": "tsx src/db/migrate.ts",
     "seed:admin": "tsx src/db/seed-admin.ts",
-    "seed:requirements": "tsx src/db/seed-school-requirements.ts",
     "populate:school-requirements": "tsx src/db/populate-school-requirements.ts",
     "import:excel": "tsx src/db/import-excel-schools.ts"
   },

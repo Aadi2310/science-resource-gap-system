@@ -659,24 +659,16 @@ const factorLabels: [keyof BreakdownFactors, string][] = [
 
 export function PriorityBreakdown({
   factors,
-  score,
 }: {
   factors?: BreakdownFactors;
-  score?: number;
 }) {
-  const base = score ?? 75;
-  const f: BreakdownFactors = factors ?? {
-    severity: Math.min(100, Math.round(base * 0.96)),
-    importance: Math.min(100, Math.round(base * 1.04)),
-    students_affected: Math.min(100, Math.round(base * 0.90)),
-    alternative_availability: Math.min(100, Math.round(base * 0.88)),
-    condition: Math.min(100, Math.round(base * 0.82)),
-  };
+  if (!factors) return <p className="text-xs text-[#6b7c93]">Factor breakdown is unavailable for this requirement.</p>;
 
   return (
     <div className="space-y-2.5">
       {factorLabels.map(([key, label]) => {
-        const val = f[key] ?? 50;
+        const val = factors[key];
+        if (val === undefined) return <div key={key} className="flex justify-between gap-3 text-xs"><span className="text-[#4b6077]">{label}</span><span className="text-[#6b7c93]">Not available</span></div>;
         const tone = val >= 75 ? 'critical' : val >= 55 ? 'high' : 'secondary';
         return (
           <div key={key} className="grid grid-cols-[150px_1fr_36px] items-center gap-2.5 text-xs">
@@ -708,6 +700,10 @@ export function ActivityTimeline({ items }: { items: ActivityItem[] }) {
     warning: 'bg-[#d97706] ring-[#fffbeb]',
     error: 'bg-[#dc2626] ring-[#fef2f2]',
   };
+
+  if (items.length === 0) {
+    return <p className="py-3 text-sm text-[#6b7c93]">No recent activity has been recorded.</p>;
+  }
 
   return (
     <ol className="relative space-y-3.5 border-l-2 border-[#d1d5db] ml-2.5 pl-4 py-1">
@@ -846,7 +842,7 @@ export function RequirementDrawer({
                 <span className="text-xs text-[#6b7c93]">/100</span>
               </div>
             </div>
-            <PriorityBreakdown factors={req.breakdown} score={Number(req.final_score)} />
+            <PriorityBreakdown factors={req.breakdown} />
           </div>
 
           {/* Action buttons */}

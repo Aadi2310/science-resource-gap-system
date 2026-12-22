@@ -114,7 +114,7 @@ export function GapAnalysisPage() {
               className={inputCls}
               value={schoolId}
               onChange={(e) => setSchoolId(e.target.value)}
-              placeholder="e.g. sch-001"
+              placeholder="Enter a school ID or UDISE code"
             />
           </GovField>
         )}
@@ -134,40 +134,19 @@ export function GapAnalysisPage() {
           catMap[cat].gap      += r.gap?.gap_qty ?? 0;
         });
 
-        // Fallback demo data when no assessment is loaded yet
-        const catData = Object.keys(catMap).length > 0
-          ? Object.entries(catMap)
+        const catData = Object.entries(catMap)
               .map(([name, v]) => ({
                 name,
                 required: v.required,
                 functional: Math.max(0, v.required - v.gap),
                 gap: v.gap,
               }))
-              .filter((d) => d.required > 0)
-          : [
-              { name: 'Microscopes',    required: 25, functional: 7,  gap: 18 },
-              { name: 'Physics Kits',   required: 20, functional: 8,  gap: 12 },
-              { name: 'Chemistry Sets', required: 20, functional: 12, gap: 8  },
-              { name: 'Computers',      required: 20, functional: 9,  gap: 11 },
-              { name: 'Safety Kits',    required: 25, functional: 20, gap: 5  },
-            ];
-
-        // Trend data: mock monthly gap totals — replace with real time-series once the
-        // backend exposes a historical endpoint.
-        const trendData = [
-          { month: 'Apr', gap: 62 },
-          { month: 'May', gap: 58 },
-          { month: 'Jun', gap: 55 },
-          { month: 'Jul', gap: 54 },
-          { month: 'Aug', gap: 60 },
-          { month: 'Sep', gap: 54 },
-        ];
+              .filter((d) => d.required > 0);
 
         return (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 mb-5">
             <BarChartCard
               label="Resource deficit by category — functional vs. gap"
-              takeaway="Biology and Physics equipment have the highest absolute deficit quantities."
               data={catData}
               categoryKey="name"
               series={[
@@ -181,9 +160,8 @@ export function GapAnalysisPage() {
             />
 
             <LineChartCard
-              label="Total gap quantity — monthly trend (demo)"
-              takeaway="Gap count has remained broadly stable; a slight uptick in August suggests new assessment data."
-              data={trendData}
+              label="Total gap quantity — monthly trend"
+              data={[]}
               xKey="month"
               series={[
                 { dataKey: 'gap', name: 'Total deficit units', color: CHART_COLORS.primary },

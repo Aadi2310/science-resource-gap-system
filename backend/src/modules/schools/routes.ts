@@ -122,8 +122,11 @@ schoolRouter.post('/schools/:id/assessments',allow('SCHOOL','FIELD_COORDINATOR')
       if(!school.rowCount) throw new ApiError(404,'NOT_FOUND','School not found.');
       const duplicate=await c.query('SELECT * FROM assessments WHERE school_id=$1 AND idempotency_key=$2',[req.params.id,p.idempotency_key]);
       if(duplicate.rowCount) return {row:duplicate.rows[0],duplicate:true};
-      const latest=await c.query('SELECT assessment_id,assessment_date FROM assessments WHERE school_id=$1 ORDER BY created_at DESC LIMIT 1',[req.params.id]);
-      if(latest.rowCount && p.assessment_date < String(latest.rows[0].assessment_date).slice(0,10)) throw new ApiError(409,'CONFLICT','A newer assessment already exists. Discard or manually re-apply the offline draft.');
+      const latest=await c.query('SELECT assessment_id,assessment_date FROM assessments WHERE school_id=$1 ORDER BY assessment_date DESC,created_at DESC LIMIT 1',[req.params.id]);
+      if(latest.rowCount && p.assessment_date < String(latest.rows[0].assessment_date).slice(0,10)) {
+        const latestAssessmentDate=String(latest.rows[0].assessment_date).slice(0,10);
+        throw new ApiError(409,'CONFLICT',`This assessment date is earlier than the latest recorded assessment (${latestAssessmentDate}). Choose that date or a later date.`,{latest_assessment_date:latestAssessmentDate});
+      }
       const count=await c.query('SELECT coalesce(max(version_number),0)+1 AS n FROM assessments WHERE school_id=$1',[req.params.id]);
       const resourceIds=[...new Set(p.resources.map(x=>x.resource_id))];
       if(resourceIds.length){const active=await c.query(`SELECT count(*)::int AS n FROM resources r JOIN resource_categories c USING(category_id) WHERE r.resource_id=ANY($1::uuid[]) AND r.is_active=true AND c.is_active=true`,[resourceIds]);if(active.rows[0].n!==resourceIds.length)throw new ApiError(400,'INVALID_RESOURCE','Every assessment resource must be active.');}

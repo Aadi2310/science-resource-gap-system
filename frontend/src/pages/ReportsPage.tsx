@@ -264,7 +264,6 @@ export function ReportsPage() {
       <div className="mb-5">
         <BarChartCard
           label="Open requirements by district and priority tier"
-          takeaway="Kolar and Tumakuru account for the largest share of critical and high-priority gaps."
           data={chartData}
           categoryKey="district"
           series={[
@@ -285,7 +284,6 @@ export function ReportsPage() {
         {/* Intervention status breakdown — donut */}
         <DonutChartCard
           label="Intervention status breakdown"
-          takeaway="Over half of all requirements are still open or under review — NGO adoption is the critical bottleneck."
           data={(() => {
             const funnel = data?.status_funnel ?? [];
             const get = (s: string) => funnel.find(r => r.status === s)?.count ?? 0;
@@ -304,15 +302,9 @@ export function ReportsPage() {
         {/* NGO / organisation contribution volume — horizontal bar */}
         <BarChartCard
           label="NGO contribution volume by organisation"
-          takeaway="Science Foundation leads with 8 completed interventions at an average 24.6-day turnaround."
           data={(() => {
             const rows = (turnaround.data ?? []) as Array<{ org_name: string; completed_count: number; average_days: number }>;
-            // Fallback demo when no live data
-            const demo = [
-              { org_name: 'Science Foundation',      completed_count: 8,  average_days: 24.6 },
-              { org_name: 'Education Support Trust', completed_count: 5,  average_days: 31.2 },
-            ];
-            return (rows.length > 0 ? rows : demo).map(r => ({
+            return rows.map(r => ({
               org: r.org_name.length > 22 ? r.org_name.slice(0, 20) + '…' : r.org_name,
               completed: r.completed_count,
             }));

@@ -15,7 +15,6 @@ import {
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { useAsync } from '../hooks/useAsync';
-import { mockSchools } from '../api/mock';
 import type { Requirement, School, UserSession } from '../types';
 import {
   ActivityTimeline,
@@ -34,44 +33,7 @@ import {
   type ActivityItem,
 } from '../components/GovUI';
 
-// Default government audit trail activity items
-const defaultActivities: ActivityItem[] = [
-  {
-    id: 'act-1',
-    at: 'Today 11:30 AM',
-    actor: 'Kolar Field Coordinator',
-    text: 'Verified laboratory assessment ASM-001 for GHSS Kolar (UDISE 29230101201)',
-    kind: 'success',
-  },
-  {
-    id: 'act-2',
-    at: 'Today 09:15 AM',
-    actor: 'Science Foundation Officer',
-    text: 'Accepted intervention for 18 Student Microscopes (REQ-001)',
-    kind: 'info',
-  },
-  {
-    id: 'act-3',
-    at: 'Yesterday 04:45 PM',
-    actor: 'District Science Officer',
-    text: 'Flagged Critical Resource Gap: Physics experiment kits in Tumakuru',
-    kind: 'warning',
-  },
-  {
-    id: 'act-4',
-    at: '24 Sep 02:10 PM',
-    actor: 'GHSS Kolar Official',
-    text: 'Submitted Draft Assessment ASM-003 for state science verification',
-    kind: 'info',
-  },
-  {
-    id: 'act-5',
-    at: '23 Sep 10:00 AM',
-    actor: 'Education Support Trust',
-    text: 'Completed handover of 8 Chemistry glassware sets (REQ-003)',
-    kind: 'success',
-  },
-];
+const noActivity: ActivityItem[] = [];
 
 export function DashboardPage() {
   const { user } = useAuth();
@@ -94,7 +56,7 @@ export function DashboardPage() {
     }
   }
 
-  const allSchools: School[] = schoolsQuery.data?.data ?? mockSchools;
+  const allSchools: School[] = schoolsQuery.data?.data ?? [];
   const allReqs: Requirement[] = requirementsQuery.data?.data ?? [];
 
   return (
@@ -199,24 +161,15 @@ function SchoolDashboard({
   const school =
     schools.find((s) => user?.user_id && s.user_id === user.user_id) ??
     schools.find((s) => user?.email && s.user_id === user.user_id) ??
-    schools.find((s) => user?.full_name && s.school_name.toLowerCase().includes(user.full_name.toLowerCase())) ??
-    schools.find((s) => s.school_id === 'sch-001') ??
-    schools[0] ?? {
-      school_id: 'sch-001',
-      school_name: 'Government Higher Secondary School, Kolar',
-      udise_code: '29230101201',
-      district: 'Kolar',
-      state: 'Karnataka',
-      student_strength_total: 842,
-    };
+    schools.find((s) => user?.full_name && s.school_name.toLowerCase().includes(user.full_name.toLowerCase()));
 
-  const schoolReqs = requirements.filter(
+  const schoolReqs = school ? requirements.filter(
     (r) => r.school_id === school.school_id || r.school_name === school.school_name,
-  );
+  ) : [];
   const openReqs = schoolReqs.filter((r) => !['COMPLETED', 'CLOSED'].includes(r.status));
   const avgScore = schoolReqs.length
     ? (schoolReqs.reduce((acc, cur) => acc + Number(cur.final_score), 0) / schoolReqs.length).toFixed(1)
-    : '72.4';
+    : null;
 
   // Dynamic category breakdown for this school
   const categories = useMemo(() => {
@@ -227,27 +180,22 @@ function SchoolDashboard({
       cur.count += 1;
       map.set(r.category_name, cur);
     }
-    if (map.size > 0) {
-      return Array.from(map.entries()).map(([name, data]) => ({
+    return Array.from(map.entries()).map(([name, data]) => ({
         name,
         gap: Math.min(95, Math.max(20, Math.round(data.totalGap * 2.8))),
         note: `${data.totalGap} units deficit (${data.topResource})`,
       }));
-    }
-    return [
-      { name: 'Biology Equipment', gap: 72, note: '18 student microscopes deficit' },
-      { name: 'Physics Equipment', gap: 60, note: '12 demonstration kits deficit' },
-      { name: 'Chemistry Equipment', gap: 40, note: '8 glassware sets deficit' },
-      { name: 'Computers & EdTech', gap: 30, note: '15 lab workstations deficit' },
-      { name: 'Science Laboratory Safety', gap: 20, note: '5 emergency eye-wash sets' },
-    ];
   }, [schoolReqs]);
+
+  if (!school) {
+    return <><GovPageHeader title="School dashboard" description="Your school profile and verified assessment data." /><GovAlert tone="info">No school profile is linked to this account yet. Contact an administrator to link your account to a school.</GovAlert></>;
+  }
 
   return (
     <>
       <GovPageHeader
         title={school.school_name}
-        description={`UDISE: ${school.udise_code || '29230101201'} · ${school.district}, ${school.state} · Category: ${school.school_type ? `${school.school_type} School` : 'Secondary School'}`}
+        description={`UDISE: ${school.udise_code || 'Not recorded'} · ${school.district}, ${school.state} · Category: ${school.school_type ? `${school.school_type} School` : 'School'}`}
         actions={
           <div className="flex items-center gap-2">
             <GovButton variant="secondary" onClick={() => navigate('/gap-analysis')}>
@@ -260,35 +208,18 @@ function SchoolDashboard({
         }
       />
 
-      {/* Draft Assessment In-Progress Alert */}
-      <GovAlert tone="warning" className="mb-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <p className="font-bold text-sm text-[#78350f]">
-              Assessment ASM-003 is currently in DRAFT status
-            </p>
-            <p className="text-xs text-[#92400e] mt-0.5">
-              18 of 48 laboratory inventory items evaluated. Submit for verification to update your school's official gap score.
-            </p>
-          </div>
-          <GovButton size="sm" variant="secondary" onClick={() => navigate('/assessments')}>
-            Continue Assessment →
-          </GovButton>
-        </div>
-      </GovAlert>
-
       {/* 4 Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
         <StatCard
-          label="Latest verified assessment"
-          value="VERIFIED"
-          emptyText="No assessment record found."
-          note="ASM-001 · 19 Sep 2026 by Field Coordinator"
+          label="Verified resource requirements"
+          value={schoolReqs.length}
+          note="Based on records available to your account"
         />
         <StatCard
           label="Composite school gap score"
-          value={`${avgScore} / 100`}
-          note={`Deficit Severity: ${Number(avgScore) >= 80 ? 'Critical Urgency' : Number(avgScore) >= 60 ? 'High Urgency' : 'Moderate'}`}
+          value={avgScore ? `${avgScore} / 100` : undefined}
+          emptyText="Score appears after a verified assessment creates requirements."
+          note={avgScore ? `Deficit Severity: ${Number(avgScore) >= 80 ? 'Critical Urgency' : Number(avgScore) >= 60 ? 'High Urgency' : 'Moderate'}` : undefined}
         />
         <StatCard
           label="Open resource requirements"
@@ -297,8 +228,8 @@ function SchoolDashboard({
         />
         <StatCard
           label="Enrolled student strength"
-          value={school.student_strength_total || 842}
-          note="28 science & laboratory instructors"
+          value={school.student_strength_total ?? undefined}
+          emptyText="Student strength has not been recorded."
         />
       </div>
 
@@ -321,7 +252,7 @@ function SchoolDashboard({
           />
           <CardBody className="p-0">
             <ul className="divide-y divide-[#e5e7eb]">
-              {(schoolReqs.length > 0 ? schoolReqs : requirements.slice(0, 3)).map((r) => (
+              {schoolReqs.map((r) => (
                 <li key={r.requirement_id}>
                   <button
                     type="button"
@@ -356,6 +287,7 @@ function SchoolDashboard({
                   </button>
                 </li>
               ))}
+              {schoolReqs.length === 0 && <li className="p-5 text-sm text-[#6b7c93]">No verified requirements are available for this school yet.</li>}
             </ul>
           </CardBody>
         </GovCard>
@@ -381,6 +313,7 @@ function SchoolDashboard({
                   <p className="text-[11px] text-[#6b7c93]">{c.note}</p>
                 </div>
               ))}
+              {categories.length === 0 && <p className="text-sm text-[#6b7c93]">Category breakdown will appear after a verified assessment is available.</p>}
             </div>
 
             <div className="mt-5 pt-4 border-t border-[#e5e7eb]">
@@ -405,7 +338,7 @@ function SchoolDashboard({
             subtitle="Recent official audits, assessments, and status updates"
           />
           <CardBody>
-            <ActivityTimeline items={defaultActivities.slice(0, 4)} />
+            <ActivityTimeline items={noActivity} />
           </CardBody>
         </GovCard>
 
@@ -516,35 +449,35 @@ function NgoDashboard({
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 mb-5">
         <StatCard
           label="Open to adopt"
-          value={openReqs.length || 3}
+          value={openReqs.length}
           note="Unassigned verified gaps"
         />
         <StatCard
           label="Critical urgency"
-          value={criticalCount || 1}
+          value={criticalCount}
           note="Priority score 80+"
         />
         <StatCard
           label="High priority"
-          value={highCount || 2}
+          value={highCount}
           note="Priority score 60–79"
         />
         <StatCard
           label="Accepted by us"
-          value={myInterventions.filter((r) => r.status === 'ACCEPTED').length || 1}
+          value={myInterventions.filter((r) => r.status === 'ACCEPTED').length}
           note="Committed for delivery"
         />
         <StatCard
           label="In fulfillment"
           value={
             myInterventions.filter((r) => ['IN_PROGRESS', 'PARTIALLY_COMPLETED'].includes(r.status))
-              .length || 1
+              .length
           }
           note="Active procurement"
         />
         <StatCard
           label="Completed"
-          value={completedCount || 1}
+          value={completedCount}
           note="Delivered & verified"
         />
       </div>
@@ -568,7 +501,7 @@ function NgoDashboard({
           />
           <CardBody className="p-0">
             <ul className="divide-y divide-[#e5e7eb]">
-              {(openReqs.length > 0 ? openReqs : requirements).slice(0, 5).map((r) => (
+              {openReqs.slice(0, 5).map((r) => (
                 <li key={r.requirement_id}>
                   <button
                     type="button"
@@ -602,6 +535,7 @@ function NgoDashboard({
                   </button>
                 </li>
               ))}
+              {openReqs.length === 0 && <li className="p-5 text-sm text-[#6b7c93]">No open requirements are available to adopt.</li>}
             </ul>
           </CardBody>
         </GovCard>
@@ -632,7 +566,7 @@ function NgoDashboard({
               </div>
 
               {/* 5-Factor Score Breakdown */}
-              <PriorityBreakdown factors={topReq.breakdown} score={Number(topReq.final_score)} />
+              <PriorityBreakdown factors={topReq.breakdown} />
 
               <div className="mt-5 pt-3">
                 <GovButton
@@ -690,7 +624,7 @@ function NgoDashboard({
             subtitle="Audit log of commitments, deliveries, and handovers"
           />
           <CardBody>
-            <ActivityTimeline items={defaultActivities.slice(1, 5)} />
+            <ActivityTimeline items={noActivity} />
           </CardBody>
         </GovCard>
       </div>
@@ -840,12 +774,11 @@ function AdminDashboard({
         <div className="xl:col-span-2">
           <BarChartCard
             label="Open gaps by priority class"
-            takeaway="16 critical and high-priority gaps need immediate NGO intervention."
             data={[
-              { label: 'Critical', count: requirements.filter(r => r.priority_class === 'CRITICAL' && !['COMPLETED','CLOSED'].includes(r.status)).length || 4  },
-              { label: 'High',     count: requirements.filter(r => r.priority_class === 'HIGH'     && !['COMPLETED','CLOSED'].includes(r.status)).length || 12 },
-              { label: 'Medium',   count: requirements.filter(r => r.priority_class === 'MEDIUM'   && !['COMPLETED','CLOSED'].includes(r.status)).length || 19 },
-              { label: 'Low',      count: requirements.filter(r => r.priority_class === 'LOW'      && !['COMPLETED','CLOSED'].includes(r.status)).length || 8  },
+              { label: 'Critical', count: requirements.filter(r => r.priority_class === 'CRITICAL' && !['COMPLETED','CLOSED'].includes(r.status)).length },
+              { label: 'High',     count: requirements.filter(r => r.priority_class === 'HIGH'     && !['COMPLETED','CLOSED'].includes(r.status)).length },
+              { label: 'Medium',   count: requirements.filter(r => r.priority_class === 'MEDIUM'   && !['COMPLETED','CLOSED'].includes(r.status)).length },
+              { label: 'Low',      count: requirements.filter(r => r.priority_class === 'LOW'      && !['COMPLETED','CLOSED'].includes(r.status)).length },
             ]}
             categoryKey="label"
             series={[
@@ -911,24 +844,9 @@ function AdminDashboard({
             subtitle="System notifications requiring state action"
           />
           <CardBody className="space-y-2.5">
-            <div className="p-3 border-l-4 border-l-[#dc2626] bg-[#fef2f2] border border-[#fecaca] rounded-sm text-xs">
-              <p className="font-bold text-[#991b1b]">2 critical safety gaps unassigned</p>
-              <p className="text-[#b91c1c] text-[11px] mt-0.5">
-                REQ-001 and REQ-002 have no NGO commitments after 14 days.
-              </p>
-            </div>
-            <div className="p-3 border-l-4 border-l-[#d97706] bg-[#fffbeb] border border-[#fde68a] rounded-sm text-xs">
-              <p className="font-bold text-[#92400e]">2 schools pending UDISE verification</p>
-              <p className="text-[#b45309] text-[11px] mt-0.5">
-                Chikkaballapur school registration submitted for officer review.
-              </p>
-            </div>
-            <div className="p-3 border-l-4 border-l-[#1b3f73] bg-[#f0f4f8] border border-[#d1d5db] rounded-sm text-xs">
-              <p className="font-bold text-[#0f3460]">1 disputed requirement resolved</p>
-              <p className="text-[#4b6077] text-[11px] mt-0.5">
-                Ramanagara chemistry kit gap reassessed and updated.
-              </p>
-            </div>
+            {criticalCount > 0 && <GovAlert tone="warning">{criticalCount} open critical requirements need review.</GovAlert>}
+            {pendingCount > 0 && <GovAlert tone="info">{pendingCount} school registrations are awaiting verification.</GovAlert>}
+            {criticalCount === 0 && pendingCount === 0 && <p className="text-sm text-[#6b7c93]">No current administrative alerts.</p>}
           </CardBody>
         </GovCard>
 
@@ -938,7 +856,7 @@ function AdminDashboard({
             subtitle="Recent official verifications and updates"
           />
           <CardBody>
-            <ActivityTimeline items={defaultActivities} />
+            <ActivityTimeline items={noActivity} />
           </CardBody>
         </GovCard>
       </div>
@@ -1032,9 +950,10 @@ function FieldCoordinatorDashboard({
 }) {
   const navigate = useNavigate();
 
-  // Assigned territory schools (e.g. Kolar and Tumakuru)
-  const mySchools = schools.filter((s) => ['Kolar', 'Tumakuru'].includes(s.district));
-  const territoryReqs = requirements.filter((r) => ['Kolar', 'Tumakuru'].includes(r.district));
+  // The schools endpoint is already scoped to this user's assignments.
+  const mySchools = schools;
+  const schoolIds = new Set(mySchools.map((school) => school.school_id));
+  const territoryReqs = requirements.filter((r) => schoolIds.has(r.school_id));
   const openTerritoryReqs = territoryReqs.filter((r) => !['COMPLETED', 'CLOSED'].includes(r.status));
   const criticalTerritory = territoryReqs.filter((r) => r.priority_class === 'CRITICAL');
 
@@ -1042,7 +961,7 @@ function FieldCoordinatorDashboard({
     <>
       <GovPageHeader
         title="Field Inspection & Verification Workspace"
-        description="Assigned government schools, on-site laboratory audits, and physical assessment verification queue for Kolar and Tumakuru districts."
+        description="Assigned schools, on-site laboratory audits, and physical assessment verification queue."
         actions={
           <div className="flex items-center gap-2">
             <GovButton variant="secondary" onClick={() => navigate('/schools')}>
@@ -1059,22 +978,22 @@ function FieldCoordinatorDashboard({
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
         <StatCard
           label="Assigned schools"
-          value={mySchools.length || 2}
-          note="Kolar & Tumakuru districts"
+          value={mySchools.length}
+          note="Schools assigned to your account"
         />
         <StatCard
           label="Assessments to inspect"
-          value={1}
-          note="Submitted for physical verification"
+          value={undefined}
+          emptyText="Assessment review queue is not loaded on this dashboard."
         />
         <StatCard
           label="Territory open gaps"
-          value={openTerritoryReqs.length || 3}
+          value={openTerritoryReqs.length}
           note="Active equipment deficits"
         />
         <StatCard
           label="Critical urgency deficits"
-          value={criticalTerritory.length || 1}
+          value={criticalTerritory.length}
           note="Priority score 80+"
         />
       </div>
@@ -1084,13 +1003,16 @@ function FieldCoordinatorDashboard({
         {/* Left 2 Cols: Schools Needing Attention */}
         <GovCard className="xl:col-span-2">
           <CardHeader
-            title="Schools needing immediate inspection"
-            subtitle="Government institutions ranked by composite equipment deficit score"
+          title="Assigned schools"
+          subtitle="Assessment coverage for schools assigned to this account"
           />
           <CardBody className="p-0">
             <ul className="divide-y divide-[#e5e7eb]">
-              {(mySchools.length > 0 ? mySchools : schools.slice(0, 3)).map((s, idx) => {
-                const gapScore = idx === 0 ? 84.5 : idx === 1 ? 67.2 : 51.0;
+              {mySchools.map((s) => {
+                const schoolRequirements = territoryReqs.filter((r) => r.school_id === s.school_id);
+                const gapScore = schoolRequirements.length
+                  ? Math.round(schoolRequirements.reduce((total, r) => total + Number(r.gap_ratio) * 100, 0) / schoolRequirements.length)
+                  : null;
                 return (
                   <li key={s.school_id} className="p-4 hover:bg-[#f0f4f8] transition-colors">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1108,11 +1030,11 @@ function FieldCoordinatorDashboard({
                         <div className="w-32">
                           <div className="flex justify-between text-xs mb-1">
                             <span className="text-[#6b7c93]">Deficit</span>
-                            <span className="font-bold text-[#0f3460] tabular-nums">{gapScore}%</span>
+                            <span className="font-bold text-[#0f3460] tabular-nums">{gapScore === null ? 'Not assessed' : `${gapScore}%`}</span>
                           </div>
                           <GovProgress
-                            value={gapScore}
-                            tone={gapScore >= 75 ? 'critical' : 'high'}
+                            value={gapScore ?? 0}
+                            tone={gapScore !== null && gapScore >= 75 ? 'critical' : 'high'}
                           />
                         </div>
                         <GovButton
@@ -1127,6 +1049,7 @@ function FieldCoordinatorDashboard({
                   </li>
                 );
               })}
+              {mySchools.length === 0 && <li className="p-5 text-sm text-[#6b7c93]">No schools are assigned to your account yet.</li>}
             </ul>
           </CardBody>
         </GovCard>
@@ -1134,39 +1057,12 @@ function FieldCoordinatorDashboard({
         {/* Right 1 Col: Pending Assessment Workload */}
         <GovCard>
           <CardHeader
-            title="Pending assessment audits"
-            subtitle="Laboratory submissions awaiting field sign-off"
+          title="Assessment review queue"
+          subtitle="Submissions awaiting field sign-off"
           />
           <CardBody className="space-y-3">
-            <div className="p-3 border border-[#d1d5db] rounded-sm bg-[#f8fafc]">
-              <div className="flex items-center justify-between mb-1">
-                <span className="font-mono text-xs font-bold text-[#0f3460]">ASM-001</span>
-                <GovBadge value="SUBMITTED" />
-              </div>
-              <p className="text-xs font-bold text-[#0f2540]">GHSS Kolar</p>
-              <p className="text-[11px] text-[#6b7c93] mt-0.5">
-                2 gaps reported · Submitted 19 Sep 2026
-              </p>
-              <GovButton
-                size="sm"
-                variant="primary"
-                className="w-full justify-center mt-2.5"
-                onClick={() => navigate('/assessments')}
-              >
-                Conduct Physical Verification
-              </GovButton>
-            </div>
-
-            <div className="p-3 border border-[#d1d5db] rounded-sm bg-[#f8fafc]">
-              <div className="flex items-center justify-between mb-1">
-                <span className="font-mono text-xs font-bold text-[#0f3460]">ASM-002</span>
-                <GovBadge value="VERIFIED" />
-              </div>
-              <p className="text-xs font-bold text-[#0f2540]">Government Model School, Tumakuru</p>
-              <p className="text-[11px] text-[#6b7c93] mt-0.5">
-                2 gaps confirmed · Verified on 16 Sep 2026
-              </p>
-            </div>
+            <p className="text-sm text-[#6b7c93]">Assessment review items will appear here when submissions are assigned to you.</p>
+            <GovButton size="sm" variant="secondary" className="w-full justify-center" onClick={() => navigate('/assessments')}>Open assessments</GovButton>
           </CardBody>
         </GovCard>
       </div>
@@ -1176,7 +1072,7 @@ function FieldCoordinatorDashboard({
         <GovCard>
           <CardHeader
             title="Territory resource requirements"
-            subtitle="Verified science equipment gaps in your assigned districts"
+          subtitle="Verified science equipment gaps for assigned schools"
             actions={
               <button
                 type="button"
@@ -1189,7 +1085,7 @@ function FieldCoordinatorDashboard({
           />
           <CardBody className="p-0">
             <ul className="divide-y divide-[#e5e7eb]">
-              {(territoryReqs.length > 0 ? territoryReqs : requirements).slice(0, 4).map((r) => (
+              {territoryReqs.slice(0, 4).map((r) => (
                 <li key={r.requirement_id}>
                   <button
                     type="button"
@@ -1211,6 +1107,7 @@ function FieldCoordinatorDashboard({
                   </button>
                 </li>
               ))}
+              {territoryReqs.length === 0 && <li className="p-5 text-sm text-[#6b7c93]">No verified resource requirements are available for assigned schools.</li>}
             </ul>
           </CardBody>
         </GovCard>
@@ -1221,7 +1118,7 @@ function FieldCoordinatorDashboard({
             subtitle="Log of school visits, photo audits, and equipment cataloging"
           />
           <CardBody>
-            <ActivityTimeline items={defaultActivities.slice(0, 4)} />
+            <ActivityTimeline items={noActivity} />
           </CardBody>
         </GovCard>
       </div>

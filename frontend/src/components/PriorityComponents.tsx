@@ -233,18 +233,6 @@ export function PriorityRankingCard({
   breakdown,
   onView,
 }: PriorityRankingCardProps) {
-  // Derive breakdown display values — use actual factors if available,
-  // otherwise synthesise proportional fallbacks from the composite score
-  // so the bars are never empty.
-  const base = score;
-  const factors: BreakdownFactors = breakdown ?? {
-    severity:                 Math.min(100, Math.round(base * 1.04)),
-    importance:               Math.min(100, Math.round(base * 1.01)),
-    students_affected:        Math.min(100, Math.round(base * 0.95)),
-    alternative_availability: Math.min(100, Math.round(base * 0.92)),
-    condition:                Math.min(100, Math.round(base * 0.87)),
-  };
-
   return (
     <article
       className="bg-white border border-[#e5e7eb] rounded-md overflow-hidden"
@@ -279,11 +267,13 @@ export function PriorityRankingCard({
           <p className="text-xs text-[#9ca3af] mb-4">{district}</p>
 
           {/* Score breakdown bars */}
-          <div className="space-y-2">
-            {FACTOR_LABELS.map(([key, label]) => (
-              <ScoreBar key={key} label={label} value={factors[key]} />
-            ))}
-          </div>
+          {breakdown ? (
+            <div className="space-y-2">
+              {FACTOR_LABELS.map(([key, label]) => (
+                <ScoreBar key={key} label={label} value={breakdown[key]} />
+              ))}
+            </div>
+          ) : <p className="text-xs text-[#6b7c93]">Factor breakdown is unavailable for this requirement.</p>}
         </div>
 
         {/* Right: score + button */}

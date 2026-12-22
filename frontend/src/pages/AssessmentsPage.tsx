@@ -45,7 +45,7 @@ export function AssessmentsPage() {
 
   // Selected school filter: for SCHOOL role, lock to their school; for ADMIN, default to 'ALL'
   const [selectedSchoolId, setSelectedSchoolId] = useState<string>(() => {
-    if (user?.role === 'SCHOOL') return user?.school_id || 'sch-001';
+    if (user?.role === 'SCHOOL') return user?.school_id || (apiMode === 'mock' ? 'sch-001' : '');
     return 'ALL';
   });
 
@@ -158,7 +158,7 @@ export function AssessmentsPage() {
         title="Science Resource Assessments"
         description={
           user?.role === 'ADMIN'
-            ? 'Review lab infrastructure snapshots, verify school audits, and inspect equipment status across all 137 institutions.'
+            ? 'Review lab infrastructure snapshots, verify school audits, and inspect equipment status across registered institutions.'
             : 'Review lab infrastructure snapshots, track verification lifecycle, and record new field assessments.'
         }
         actions={
@@ -170,7 +170,7 @@ export function AssessmentsPage() {
                   `/assessments/new?school=${
                     selectedSchoolId !== 'ALL'
                       ? selectedSchoolId
-                      : user?.school_id || availableSchools[0]?.school_id || 'sch-001'
+                      : user?.school_id || availableSchools[0]?.school_id || (apiMode === 'mock' ? 'sch-001' : '')
                   }`
                 )
               }
