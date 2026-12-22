@@ -1,15 +1,15 @@
 import { api } from '../api/client';
-import type { Requirement, School } from '../types';
+import type { Assessment, Requirement, School, Task } from '../types';
 import type { ActivityItem } from '../components/GovUI';
 
 /** Fetch every page so chart totals describe the full visible result set. */
-export async function loadRequirements(schoolId?: string): Promise<Requirement[]> {
-  const first = await api.requirements.list({ page: 1, page_size: 100, school_id: schoolId });
+export async function loadRequirements(schoolId?: string, filters: { priority_class?: string; status?: string } = {}): Promise<Requirement[]> {
+  const first = await api.requirements.list({ page: 1, page_size: 100, school_id: schoolId, ...filters });
   const pages = Math.ceil(first.total_count / first.page_size);
   const rows = [...first.data];
   for (let start = 2; start <= pages; start += 5) {
     const batch = await Promise.all(Array.from({ length: Math.min(5, pages - start + 1) }, (_, i) =>
-      api.requirements.list({ page: start + i, page_size: 100, school_id: schoolId })));
+      api.requirements.list({ page: start + i, page_size: 100, school_id: schoolId, ...filters })));
     rows.push(...batch.flatMap((page) => page.data));
   }
   return rows;
@@ -23,6 +23,32 @@ export async function loadSchools(): Promise<School[]> {
     const batch = await Promise.all(Array.from({ length: Math.min(5, pages - start + 1) }, (_, i) =>
       api.schools.list({ page: start + i, page_size: 100 })));
     rows.push(...batch.flatMap((page) => page.data));
+  }
+  return rows;
+}
+
+/** Assessment snapshots for the schools returned by the current directory. */
+export async function loadSchoolAssessments(schools: School[]): Promise<Assessment[]> {
+  const results: Assessment[] = [];
+  for (let start = 0; start < schools.length; start += 4) {
+    const batch = await Promise.all(schools.slice(start, start + 4).map(async (school) => {
+      const first = await api.assessments.list(school.school_id);
+      const rows = [...first.data];
+      for (let page = 2; page <= Math.ceil(first.total_count / first.page_size); page++) {
+        rows.push(...(await api.assessments.list(school.school_id, page)).data);
+      }
+      return rows.map((row) => ({ ...row, school_name: school.school_name, district: school.district }));
+    }));
+    results.push(...batch.flat());
+  }
+  return results.sort((a, b) => b.assessment_date.localeCompare(a.assessment_date));
+}
+
+export async function loadCoordinatorTasks(): Promise<Task[]> {
+  const first = await api.tasks.coordinatorList({ page: 1, page_size: 100 });
+  const rows = [...first.data];
+  for (let page = 2; page <= Math.ceil(first.total_count / first.page_size); page++) {
+    rows.push(...(await api.tasks.coordinatorList({ page, page_size: 100 })).data);
   }
   return rows;
 }

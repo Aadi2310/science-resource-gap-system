@@ -2,9 +2,9 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Building2, Eye, X } from 'lucide-react';
 import { api, apiMode } from '../api/client';
-import { mockSchools } from '../api/mock';
 import { useAuth } from '../auth/AuthContext';
-import { useAsync } from '../hooks/useAsync';
+import { useAsync, useLiveRefresh } from '../hooks/useAsync';
+import { loadSchoolAssessments, loadSchools } from '../data/liveAnalytics';
 import type { Assessment, Resource, ResourceCategory, SchoolResource } from '../types';
 import {
   GovAlert,
@@ -25,10 +25,11 @@ import {
 export function AssessmentsPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
 
   // Load available schools for dropdown selection
   const schoolsQuery = useAsync(
-    () => (apiMode === 'mock' ? Promise.resolve({ data: mockSchools, page: 1, page_size: 100, total_count: mockSchools.length }) : api.schools.list({ page: 1, page_size: 200 })),
+    () => loadSchools().then((data) => ({ data, page: 1, page_size: 100, total_count: data.length })),
     []
   );
   const availableSchools = schoolsQuery.data?.data ?? [];
@@ -46,7 +47,7 @@ export function AssessmentsPage() {
   // Selected school filter: for SCHOOL role, lock to their school; for ADMIN, default to 'ALL'
   const [selectedSchoolId, setSelectedSchoolId] = useState<string>(() => {
     if (user?.role === 'SCHOOL') return user?.school_id || (apiMode === 'mock' ? 'sch-001' : '');
-    return 'ALL';
+    return params.get('school') || 'ALL';
   });
 
   // Keep selectedSchoolId in sync once userAssignedSchool resolves
@@ -70,6 +71,10 @@ export function AssessmentsPage() {
   const list = useAsync(
     async () => {
       if (selectedSchoolId === 'ALL') {
+        if (user?.role === 'FIELD_COORDINATOR') {
+          const rows = await loadSchoolAssessments(availableSchools);
+          return { data: rows, page: 1, page_size: Math.max(100, rows.length), total_count: rows.length };
+        }
         // Fetch all assessments across all schools
         const res = await api.assessments.listAll({
           search: searchTerm.trim() || undefined,
@@ -86,22 +91,17 @@ export function AssessmentsPage() {
         return { data: [] as Assessment[], page: 1, page_size: 100, total_count: 0 };
       }
 
-      try {
-        const history = await api.reports.schoolHistory(targetId);
-        const data = (history as { assessments: Assessment[] }).assessments ?? [];
-        return { data, page: 1, page_size: 100, total_count: data.length };
-      } catch {
-        const pageRes = await api.assessments.list(targetId);
-        return pageRes;
-      }
+      const pageRes = await api.assessments.list(targetId);
+      return { ...pageRes, data: pageRes.data.map((row) => ({ ...row, school_name: availableSchools.find((s) => s.school_id === targetId)?.school_name })) };
     },
-    [selectedSchoolId, searchTerm, statusFilter]
+    [selectedSchoolId, user?.role === 'FIELD_COORDINATOR' ? '' : searchTerm, user?.role === 'FIELD_COORDINATOR' ? '' : statusFilter, user?.role, schoolsQuery.data]
   );
+  useLiveRefresh(schoolsQuery.reload, list.reload);
 
   // Filter client side if school history was fetched
   const displayRows = useMemo(() => {
     let rows = list.data?.data ?? [];
-    if (selectedSchoolId !== 'ALL') {
+    if (selectedSchoolId !== 'ALL' || user?.role === 'FIELD_COORDINATOR') {
       if (statusFilter) {
         rows = rows.filter((r) => r.status === statusFilter);
       }
@@ -111,12 +111,13 @@ export function AssessmentsPage() {
           (r) =>
             r.assessment_id.toLowerCase().includes(q) ||
             r.assessment_date.toLowerCase().includes(q) ||
-            (r.school_name && r.school_name.toLowerCase().includes(q))
+            (r.school_name && r.school_name.toLowerCase().includes(q)) ||
+            (r.district && r.district.toLowerCase().includes(q))
         );
       }
     }
     return rows;
-  }, [list.data?.data, selectedSchoolId, statusFilter, searchTerm]);
+  }, [list.data?.data, selectedSchoolId, statusFilter, searchTerm, user?.role]);
 
   async function submitAssessment(row: Assessment) {
     setMsg('');
@@ -382,7 +383,7 @@ export function AssessmentsPage() {
                   >
                     Inspect
                   </GovButton>
-                  {r.status === 'DRAFT' && user?.role !== 'ADMIN' && (
+                  {r.status === 'DRAFT' && user?.role !== 'ADMIN' && (user?.role !== 'FIELD_COORDINATOR' || r.submitted_by === user.user_id) && (
                     <GovButton size="sm" variant="primary" onClick={() => submitAssessment(r)}>
                       Submit
                     </GovButton>
@@ -602,6 +603,7 @@ export function AssessmentFormPage() {
     return <Navigate to="/assessments" replace />;
   }
   const [schoolId, setSchoolId] = useState(params.get('school') || user?.school_id || (apiMode === 'mock' ? 'sch-001' : ''));
+  const assignedSchools = useAsync(() => user?.role === 'FIELD_COORDINATOR' ? loadSchools() : Promise.resolve([]), [user?.role]);
   const [categoryId, setCategoryId] = useState('');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [entries, setEntries] = useState<Entry[]>([emptyEntry()]);
@@ -707,14 +709,18 @@ export function AssessmentFormPage() {
           <CardBody>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <GovField label="School ID / Code" htmlFor="a-school-id" required>
-                <input
+                {user?.role === 'FIELD_COORDINATOR' ? <select id="a-school-id" required className={inputCls} value={schoolId} onChange={(e) => setSchoolId(e.target.value)}>
+                  <option value="">Select an assigned school</option>
+                  {(assignedSchools.data ?? []).map((school) => <option key={school.school_id} value={school.school_id}>{school.school_name} · {school.udise_code || school.district}</option>)}
+                </select> : <input
                   id="a-school-id"
                   required
                   className={inputCls}
                   value={schoolId}
                   onChange={(e) => setSchoolId(e.target.value)}
-                />
+                />}
               </GovField>
+              {assignedSchools.error && <GovAlert tone="error">{assignedSchools.error}</GovAlert>}
               <GovField label="Date of Physical Assessment" htmlFor="a-date" required>
                 <input
                   id="a-date"

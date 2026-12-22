@@ -3,7 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowUpDown, Search } from 'lucide-react';
 import { api, apiMode } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { useAsync } from '../hooks/useAsync';
+import { useAsync, useLiveRefresh } from '../hooks/useAsync';
+import { loadRequirements } from '../data/liveAnalytics';
 import { mockSchools } from '../api/mock';
 import type { Requirement, RequirementStatus } from '../types';
 import {
@@ -113,14 +114,13 @@ export function RequirementsPage() {
 
   const result = useAsync(
     () =>
-      api.requirements.list({
-        page: 1,
-        page_size: 500, // fetch institutional requirements, sort/filter client-side
+      loadRequirements(undefined, {
         priority_class: priority,
         status,
-      }),
+      }).then((data) => ({ data })),
     [priority, status],
   );
+  useLiveRefresh(result.reload);
 
   // apply role-based filter
   let rows = result.data?.data ?? [];
@@ -400,6 +400,7 @@ export function RequirementDetailPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const result = useAsync(() => api.requirements.detail(id), [id]);
+  useLiveRefresh(result.reload);
 
   const [newStatus, setNewStatus] = useState('');
   const [fulfilledQty, setFulfilledQty] = useState('');

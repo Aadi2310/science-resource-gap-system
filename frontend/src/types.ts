@@ -111,6 +111,9 @@ export interface Assessment {
   assessment_date: string;
   status: 'DRAFT' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED';
   version: number;
+  submitted_by?: string;
+  created_at?: string;
+  verified_at?: string | null;
   resources?: SchoolResource[];
 }
 

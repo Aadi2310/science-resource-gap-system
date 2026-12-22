@@ -39,7 +39,8 @@ export function GapAnalysisPage() {
 
 function PortfolioGapAnalysisPage() {
   const { user } = useAuth();
-  const [school, setSchool] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const [school, setSchool] = useState<string | null>(() => params.get('school'));
   const requirements = useAsync(() => loadRequirements());
   const schoolDirectory = useAsync(loadSchools);
   const activity = useAsync(() => loadActivity(requirements.data ?? []), [requirements.data]);

@@ -2,7 +2,7 @@ import { mockApi, mockSchools } from './mock';
 import type { AdminUser, Assessment, Page, Requirement, Resource, ResourceCategory, School, SummaryReport, Task, TaskHistory, TokenPair, TurnaroundReport, UserSession } from '../types';
 
 const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');
-export const apiMode = import.meta.env.VITE_API_MODE === 'mock' ? 'mock' : 'live';
+export const apiMode = import.meta.env.DEV && import.meta.env.VITE_API_MODE === 'mock' ? 'mock' : 'live';
 const ACCESS_KEY = 'srg_access_token';
 const REFRESH_KEY = 'srg_refresh_token';
 
@@ -184,9 +184,9 @@ export const api = {
     update(): Promise<never> { return Promise.reject(new ApiError('Requirement changes are limited to the documented lifecycle actions.', 501, 'LIFECYCLE_CONTROLLED')); },
   },
   assessments: {
-    list(schoolId: string): Promise<Page<Assessment>> {
-      if (apiMode === 'mock') return mockApi.assessments(schoolId).then((data) => ({ data, page: 1, page_size: 20, total_count: data.length }));
-      return request<Page<Assessment>>(`/schools/${schoolId}/assessments?page=1&page_size=100`);
+    list(schoolId: string, page = 1, pageSize = 100): Promise<Page<Assessment>> {
+      if (apiMode === 'mock') return mockApi.assessments(schoolId).then((data) => ({ data: data.slice((page - 1) * pageSize, page * pageSize), page, page_size: pageSize, total_count: data.length }));
+      return request<Page<Assessment>>(`/schools/${schoolId}/assessments?${query({ page, page_size: pageSize })}`);
     },
     listAll(params: { page?: number; page_size?: number; search?: string; status?: string; school_id?: string } = {}): Promise<Page<Assessment>> {
       if (apiMode === 'mock') {

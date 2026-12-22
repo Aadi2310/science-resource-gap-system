@@ -15,8 +15,8 @@ import {
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { useAsync, useLiveRefresh } from '../hooks/useAsync';
-import { loadActivity, loadAssessmentActivity, loadRecordAudit, loadRequirements, loadSchools } from '../data/liveAnalytics';
-import type { Requirement, School, UserSession } from '../types';
+import { loadActivity, loadAssessmentActivity, loadCoordinatorTasks, loadRecordAudit, loadRequirements, loadSchoolAssessments, loadSchools } from '../data/liveAnalytics';
+import type { Assessment, Requirement, School, Task, UserSession } from '../types';
 import {
   ActivityTimeline,
   CardBody,
@@ -42,10 +42,12 @@ export function DashboardPage() {
   // Common queries across views
   const schoolsQuery = useAsync(loadSchools);
   const requirementsQuery = useAsync(() => loadRequirements());
-  const activityQuery = useAsync(() => user?.role === 'ADMIN' ? Promise.resolve([]) : loadActivity(requirementsQuery.data ?? []), [requirementsQuery.data, user?.role]);
+  const activityQuery = useAsync(() => user?.role === 'ADMIN' || user?.role === 'FIELD_COORDINATOR' ? Promise.resolve([]) : loadActivity(requirementsQuery.data ?? []), [requirementsQuery.data, user?.role]);
   const assessmentActivity = useAsync(() => loadAssessmentActivity(user?.role === 'SCHOOL' ? user.school_id : undefined), [user?.role, user?.school_id]);
   const audit = useAsync(() => user?.role === 'ADMIN' ? loadRecordAudit() : Promise.resolve([]), [user?.role]);
-  useLiveRefresh(schoolsQuery.reload, requirementsQuery.reload, activityQuery.reload, assessmentActivity.reload, audit.reload);
+  const fieldAssessments = useAsync(() => user?.role === 'FIELD_COORDINATOR' ? loadSchoolAssessments(schoolsQuery.data ?? []) : Promise.resolve([]), [user?.role, schoolsQuery.data]);
+  const fieldTasks = useAsync(() => user?.role === 'FIELD_COORDINATOR' ? loadCoordinatorTasks() : Promise.resolve([]), [user?.role]);
+  useLiveRefresh(schoolsQuery.reload, requirementsQuery.reload, activityQuery.reload, assessmentActivity.reload, audit.reload, fieldTasks.reload);
   const activity = user?.role === 'ADMIN' ? (audit.data ?? []) : (activityQuery.data ?? []);
 
   async function handleAccept(req: Requirement) {
@@ -114,10 +116,22 @@ export function DashboardPage() {
         <FieldCoordinatorDashboard
           schools={allSchools}
           requirements={allReqs}
-          activity={activity}
+          assessments={fieldAssessments.data ?? []}
+          tasks={fieldTasks.data ?? []}
+          activity={[...(fieldAssessments.data ?? []).map((a): ActivityItem => ({
+            id: a.assessment_id, at: a.verified_at ?? a.created_at ?? a.assessment_date,
+            actor: a.school_name ?? 'Assigned school', text: `Assessment ${a.assessment_id.slice(0, 8)} · ${a.status}`,
+            kind: a.status === 'VERIFIED' ? 'success' : 'info',
+          })), ...(fieldTasks.data ?? []).map((t): ActivityItem => ({
+            id: `task-${t.task_id}`, at: t.updated_at, actor: t.school_name ?? 'Assigned task',
+            text: `${t.task_title} · ${t.task_status}`, kind: 'info',
+          }))].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)}
           onSelectReq={setSelectedReq}
         />
       )}
+      {user?.role === 'FIELD_COORDINATOR' && (fieldAssessments.error || fieldTasks.error) && <GovAlert tone="warning" className="mb-4">
+        {fieldAssessments.error || fieldTasks.error} <button className="underline" onClick={() => { fieldAssessments.reload(); fieldTasks.reload(); }}>Retry</button>
+      </GovAlert>}
 
       <GovCard className="mb-5">
         <CardHeader title="Requirement lifecycle" subtitle="Current recorded requirements in your profile's view" />
@@ -978,11 +992,15 @@ function FieldCoordinatorDashboard({
   schools,
   requirements,
   activity,
+  assessments,
+  tasks,
   onSelectReq,
 }: {
   schools: School[];
   requirements: Requirement[];
   activity: ActivityItem[];
+  assessments: Assessment[];
+  tasks: Task[];
   onSelectReq: (r: Requirement) => void;
 }) {
   const navigate = useNavigate();
@@ -992,13 +1010,14 @@ function FieldCoordinatorDashboard({
   const schoolIds = new Set(mySchools.map((school) => school.school_id));
   const territoryReqs = requirements.filter((r) => schoolIds.has(r.school_id));
   const openTerritoryReqs = territoryReqs.filter((r) => !['COMPLETED', 'CLOSED'].includes(r.status));
-  const criticalTerritory = territoryReqs.filter((r) => r.priority_class === 'CRITICAL');
+  const criticalTerritory = openTerritoryReqs.filter((r) => r.priority_class === 'CRITICAL');
+  const pending = assessments.filter((a) => a.status === 'SUBMITTED');
 
   return (
     <>
       <GovPageHeader
-        title="Field Inspection & Verification Workspace"
-        description="Assigned schools, on-site laboratory audits, and physical assessment verification queue."
+        title="Field Inspection Workspace"
+        description="Assigned schools, resource assessments, and field tasks."
         actions={
           <div className="flex items-center gap-2">
             <GovButton variant="secondary" onClick={() => navigate('/schools')}>
@@ -1019,9 +1038,9 @@ function FieldCoordinatorDashboard({
           note="Schools assigned to your account"
         />
         <StatCard
-          label="Assessments to inspect"
-          value={undefined}
-          emptyText="Assessment review queue is not loaded on this dashboard."
+          label="Submitted assessments"
+          value={pending.length}
+          note="Awaiting Admin verification"
         />
         <StatCard
           label="Territory open gaps"
@@ -1079,8 +1098,9 @@ function FieldCoordinatorDashboard({
                           variant="secondary"
                           onClick={() => navigate(`/schools/${s.school_id}`)}
                         >
-                          Audit Lab
+                          View school
                         </GovButton>
+                        <GovButton size="sm" variant="primary" onClick={() => navigate(`/assessments/new?school=${encodeURIComponent(s.school_id)}`)}>Record</GovButton>
                       </div>
                     </div>
                   </li>
@@ -1094,11 +1114,16 @@ function FieldCoordinatorDashboard({
         {/* Right 1 Col: Pending Assessment Workload */}
         <GovCard>
           <CardHeader
-          title="Assessment review queue"
-          subtitle="Submissions awaiting field sign-off"
+          title="Submitted assessments"
+          subtitle="Assigned school submissions awaiting Admin verification"
           />
           <CardBody className="space-y-3">
-            <p className="text-sm text-[#6b7c93]">Assessment review items will appear here when submissions are assigned to you.</p>
+            {pending.length === 0 && <p className="text-sm text-[#6b7c93]">No submitted assessments for assigned schools.</p>}
+            {pending.slice(0, 6).map((a) => <button key={a.assessment_id} className="block text-left text-sm text-[#1b3f73] underline" onClick={() => navigate(`/assessments?school=${encodeURIComponent(a.school_id)}`)}>
+              {a.school_name} · {String(a.assessment_date).slice(0, 10)}
+            </button>)}
+            <p className="text-sm">{tasks.filter((t) => !['Completed', 'Cancelled', 'Rejected'].includes(t.task_status)).length} active assigned tasks</p>
+            <GovButton size="sm" variant="secondary" onClick={() => navigate('/tasks')}>Open my tasks</GovButton>
             <GovButton size="sm" variant="secondary" className="w-full justify-center" onClick={() => navigate('/assessments')}>Open assessments</GovButton>
           </CardBody>
         </GovCard>
@@ -1152,7 +1177,7 @@ function FieldCoordinatorDashboard({
         <GovCard>
           <CardHeader
             title="Recent field inspection log"
-            subtitle="Log of school visits, photo audits, and equipment cataloging"
+            subtitle="Recorded assessment and assigned task updates"
           />
           <CardBody>
             <ActivityTimeline items={activity} />

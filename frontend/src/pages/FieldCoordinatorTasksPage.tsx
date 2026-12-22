@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api/client';
-import { useAsync } from '../hooks/useAsync';
+import { useAsync, useLiveRefresh } from '../hooks/useAsync';
+import { loadCoordinatorTasks } from '../data/liveAnalytics';
 import type { Task, TaskStatus, TaskPriority } from '../types';
 import {
   GovAlert,
@@ -49,6 +50,8 @@ export function FieldCoordinatorTasksPage() {
       }),
     [page, statusFilter, priorityFilter]
   );
+  const summary = useAsync(loadCoordinatorTasks);
+  useLiveRefresh(tasks.reload, summary.reload);
 
   async function handleAction() {
     if (!actionDialog) return;
@@ -84,6 +87,7 @@ export function FieldCoordinatorTasksPage() {
       setRejectionReason('');
       setCompletionNotes('');
       tasks.reload();
+      summary.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action failed.');
     } finally {
@@ -91,7 +95,7 @@ export function FieldCoordinatorTasksPage() {
     }
   }
 
-  const statusCounts = tasks.data?.data?.reduce((acc, task) => {
+  const statusCounts = summary.data?.reduce((acc, task) => {
     acc[task.task_status] = (acc[task.task_status] || 0) + 1;
     return acc;
   }, {} as Record<string, number>) || {};
@@ -115,6 +119,7 @@ export function FieldCoordinatorTasksPage() {
 
       {msg && <GovAlert tone="success" className="mb-4">{msg}</GovAlert>}
       {error && <GovAlert tone="error" className="mb-4">{error}</GovAlert>}
+      {summary.error && <GovAlert tone="warning">Task totals could not be loaded. <button className="underline" onClick={summary.reload}>Retry</button></GovAlert>}
 
       {/* Filters */}
       <GovCard className="mb-5" as="div">

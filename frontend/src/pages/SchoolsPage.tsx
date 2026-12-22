@@ -2,7 +2,8 @@ import { FormEvent, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, apiMode } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { useAsync } from '../hooks/useAsync';
+import { useAsync, useLiveRefresh } from '../hooks/useAsync';
+import { loadRequirements, loadSchools } from '../data/liveAnalytics';
 import { mockSchools } from '../api/mock';
 import type { Requirement, School } from '../types';
 import {
@@ -41,6 +42,8 @@ export function SchoolsPage() {
       }),
     [page, search, district, status],
   );
+  const directory = useAsync(loadSchools);
+  useLiveRefresh(result.reload, directory.reload);
 
   let rows = result.data?.data ?? [];
   if (apiMode === 'mock' && user?.role === 'SCHOOL') {
@@ -50,7 +53,7 @@ export function SchoolsPage() {
     }
   }
   const maharashtraDistricts = ['Nagpur', 'Amravati', 'Bhandara', 'Yavatmal', 'Akola', 'Chandrapur', 'Buldhana', 'Gondia', 'Wardha', 'Washim', 'Gadchiroli'];
-  const districts = [...new Set([...maharashtraDistricts, ...mockSchools.map((s) => s.district), ...rows.map((s) => s.district)])].filter(Boolean).sort();
+  const districts = [...new Set([...(apiMode === 'mock' ? [...maharashtraDistricts, ...mockSchools.map((s) => s.district)] : []), ...(directory.data ?? []).map((s) => s.district), ...rows.map((s) => s.district)])].filter(Boolean).sort();
 
   return (
     <>
@@ -192,11 +195,12 @@ export function SchoolDetailPage() {
   );
 
   const reqs = useAsync(
-    () => api.requirements.list({ page: 1, page_size: 50, school_id: id }),
+    () => loadRequirements(id),
     [id],
   );
+  useLiveRefresh(school.reload, history.reload, reqs.reload);
 
-  if (school.loading) {
+  if (school.loading && !school.data) {
     return <p className="text-sm text-[#6b7c93] py-6 text-center italic">Loading school profile…</p>;
   }
   if (school.error) {
@@ -210,7 +214,7 @@ export function SchoolDetailPage() {
         assessments?: Array<{ assessment_id: string; assessment_date: string; status: string }>;
       } | null
     )?.assessments ?? [];
-  const schoolReqs = reqs.data?.data ?? [];
+  const schoolReqs = reqs.data ?? [];
   const criticalCount = schoolReqs.filter((r) => r.priority_class === 'CRITICAL').length;
   const highCount = schoolReqs.filter((r) => r.priority_class === 'HIGH').length;
   const openCount = schoolReqs.filter((r) => !['COMPLETED', 'CLOSED'].includes(r.status)).length;
