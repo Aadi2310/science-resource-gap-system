@@ -16,3 +16,20 @@ export function useAsync<T>(loader: () => Promise<T>, dependencies: unknown[] = 
   }, [...dependencies, refreshKey]);
   return { data, error, loading, reload, setData };
 }
+
+/** Refresh displayed data when the page is visible and when the user returns. */
+export function useLiveRefresh(...reloads: Array<() => void>) {
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible') reloads.forEach((reload) => reload());
+    };
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+    // Callers pass the stable reload functions returned by useAsync.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, reloads);
+}

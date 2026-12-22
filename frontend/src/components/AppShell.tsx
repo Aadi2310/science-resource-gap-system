@@ -80,7 +80,7 @@ const navItems: NavItem[] = [
   {
     label: { en: 'Gap Analysis', hi: 'अंतराल विश्लेषण' },
     path: '/gap-analysis',
-    roles: ['SCHOOL', 'ADMIN'],
+    roles: ['SCHOOL', 'ADMIN', 'NGO', 'FIELD_COORDINATOR'],
     Icon: TrendingUp,
   },
   {
@@ -92,7 +92,7 @@ const navItems: NavItem[] = [
   {
     label: { en: 'Reports', hi: 'रिपोर्ट्स' },
     path: '/reports',
-    roles: ['SCHOOL', 'NGO', 'ADMIN'],
+    roles: ['SCHOOL', 'NGO', 'ADMIN', 'FIELD_COORDINATOR'],
     Icon: BarChart2,
   },
   {

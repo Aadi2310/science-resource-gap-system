@@ -233,6 +233,10 @@ export const api = {
     schoolHistory(id: string) { return apiMode === 'mock' ? mockApi.schoolHistory(id) : request(`/reports/school/${id}/history`); },
   },
   admin: {
+    auditActivity(): Promise<Page<{ log_id: string; entity_type: string; entity_id: string; action: string; performed_at: string }>> {
+      if (apiMode === 'mock') return Promise.resolve({ data: [], page: 1, page_size: 100, total_count: 0 });
+      return request('/audit-logs?page=1&page_size=100');
+    },
     users(params: { page: number; page_size: number; search?: string }): Promise<Page<AdminUser>> { return apiMode === 'mock' ? mockApi.users(params) : request<Page<AdminUser>>(`/users?${query(params)}`); },
     createUser(payload: Record<string, unknown>) { return apiMode === 'mock' ? mockApi.createUser(payload) : request('/users', { method: 'POST', body: JSON.stringify(payload) }); },
     updateUser(id: string, payload: Record<string, unknown>) { return apiMode === 'mock' ? mockApi.updateUser(id, payload) : request(`/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }); },

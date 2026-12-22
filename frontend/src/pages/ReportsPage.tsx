@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { api, apiMode } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { useAsync } from '../hooks/useAsync';
+import { useAsync, useLiveRefresh } from '../hooks/useAsync';
+import { loadRequirements } from '../data/liveAnalytics';
 import { mockSchools } from '../api/mock';
 import type { Assessment, Requirement, SummaryReport } from '../types';
 import {
@@ -25,6 +26,7 @@ import {
 export function ReportsPage() {
   const { user } = useAuth();
   const [schoolId, setSchoolId] = useState(apiMode === 'mock' ? 'sch-001' : '');
+  const effectiveSchoolId = user?.role === 'SCHOOL' ? (user.school_id ?? schoolId) : schoolId;
   const isSummaryRole = user?.role === 'ADMIN' || user?.role === 'NGO';
 
   const summary = useAsync(
@@ -41,11 +43,13 @@ export function ReportsPage() {
   );
   const schoolHistory = useAsync(
     () =>
-      user?.role === 'SCHOOL' && schoolId
-        ? api.reports.schoolHistory(schoolId)
+      user?.role === 'SCHOOL' && effectiveSchoolId
+        ? api.reports.schoolHistory(effectiveSchoolId)
         : Promise.resolve(null),
-    [user?.role, schoolId],
+    [user?.role, effectiveSchoolId],
   );
+  const territory = useAsync(() => user?.role === 'FIELD_COORDINATOR' ? loadRequirements() : Promise.resolve([]), [user?.role]);
+  useLiveRefresh(summary.reload, coverage.reload, turnaround.reload, schoolHistory.reload, territory.reload);
 
   const data = summary.data as SummaryReport | null;
   const categoryRows = data?.open_by_district_and_category ?? [];
@@ -102,7 +106,7 @@ export function ReportsPage() {
           }
         />
         <div className="mb-4">
-          {apiMode === 'mock' ? (
+          {user.school_id ? <p className="text-sm font-semibold">{user.school_name || 'Your school'}</p> : apiMode === 'mock' ? (
             <GovField label="Select School Institution" htmlFor="history-school">
               <select
                 id="history-school"
@@ -134,6 +138,10 @@ export function ReportsPage() {
             {schoolHistory.error}
           </GovAlert>
         )}
+
+        <BarChartCard label="Assessment verification status" data={['DRAFT', 'SUBMITTED', 'VERIFIED', 'REJECTED'].map((status) => ({
+          status, count: (history?.assessments ?? []).filter((a) => a.status === status).length,
+        }))} categoryKey="status" series={[{ dataKey: 'count', name: 'Assessments', color: CHART_COLORS.primary }]} height={250} />
 
         <GovCard className="mb-5">
           <CardHeader
@@ -191,15 +199,17 @@ export function ReportsPage() {
 
   // ── Role View 2: Field Coordinator ────────────────────────────────────────
   if (user?.role === 'FIELD_COORDINATOR') {
+    const counts = new Map<string, number>();
+    for (const row of territory.data ?? []) counts.set(row.category_name, (counts.get(row.category_name) ?? 0) + Number(row.gap_qty));
     return (
       <>
         <GovPageHeader
           title="Field Coordination Reports"
           description="Territory reporting and assessment submission summaries."
         />
-        <GovAlert tone="info">
-          Field coordinator analytical summaries are compiled by district administrative offices. Use the Resource Assessments module to manage school inspection logs.
-        </GovAlert>
+        {territory.error && <GovAlert tone="error">{territory.error}</GovAlert>}
+        <BarChartCard label="Assigned school deficits by category" data={[...counts].map(([name, gap]) => ({ name, gap }))} categoryKey="name"
+          series={[{ dataKey: 'gap', name: 'Deficit units', color: CHART_COLORS.red }]} height={280} />
       </>
     );
   }
@@ -301,8 +311,13 @@ export function ReportsPage() {
 
         {/* NGO / organisation contribution volume — horizontal bar */}
         <BarChartCard
-          label="NGO contribution volume by organisation"
-          data={(() => {
+          label={user?.role === 'NGO' ? 'Open requirements by resource category' : 'Completed interventions by organisation'}
+          data={user?.role === 'NGO' ? categoryRows.reduce<Array<{ org: string; completed: number }>>((rows, row) => {
+            const existing = rows.find((r) => r.org === row.resource_category);
+            if (existing) existing.completed += row.count;
+            else rows.push({ org: row.resource_category, completed: row.count });
+            return rows;
+          }, []) : (() => {
             const rows = (turnaround.data ?? []) as Array<{ org_name: string; completed_count: number; average_days: number }>;
             return rows.map(r => ({
               org: r.org_name.length > 22 ? r.org_name.slice(0, 20) + '…' : r.org_name,
@@ -310,7 +325,7 @@ export function ReportsPage() {
             }));
           })()}
           categoryKey="org"
-          series={[{ dataKey: 'completed', name: 'Completed interventions', color: CHART_COLORS.green }]}
+          series={[{ dataKey: 'completed', name: user?.role === 'NGO' ? 'Open requirements' : 'Completed interventions', color: CHART_COLORS.green }]}
           layout="vertical"
           height={280}
           yWidth={155}

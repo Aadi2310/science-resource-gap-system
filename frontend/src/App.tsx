@@ -63,7 +63,7 @@ export function App() {
         <Route path="/assessments/new" element={<RoleOnly roles={['SCHOOL','FIELD_COORDINATOR']}><AssessmentFormPage /></RoleOnly>} />
         <Route path="/requirements" element={<RequirementsPage />} />
         <Route path="/requirements/:id" element={<RequirementDetailPage />} />
-        <Route path="/gap-analysis" element={<RoleOnly roles={['SCHOOL','ADMIN']}><GapAnalysisPage /></RoleOnly>} />
+        <Route path="/gap-analysis" element={<GapAnalysisPage />} />
         <Route path="/priorities" element={<PriorityPage />} />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/users" element={<AdminOnly><UserManagementPage /></AdminOnly>} />

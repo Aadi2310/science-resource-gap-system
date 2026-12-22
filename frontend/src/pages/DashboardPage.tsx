@@ -14,7 +14,8 @@ import {
 } from '../components/ChartComponents';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { useAsync } from '../hooks/useAsync';
+import { useAsync, useLiveRefresh } from '../hooks/useAsync';
+import { loadActivity, loadAssessmentActivity, loadRecordAudit, loadRequirements, loadSchools } from '../data/liveAnalytics';
 import type { Requirement, School, UserSession } from '../types';
 import {
   ActivityTimeline,
@@ -33,16 +34,19 @@ import {
   type ActivityItem,
 } from '../components/GovUI';
 
-const noActivity: ActivityItem[] = [];
-
 export function DashboardPage() {
   const { user } = useAuth();
   const [selectedReq, setSelectedReq] = useState<Requirement | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
   // Common queries across views
-  const schoolsQuery = useAsync(() => api.schools.list({ page: 1, page_size: 100 }));
-  const requirementsQuery = useAsync(() => api.requirements.list({ page: 1, page_size: 100 }));
+  const schoolsQuery = useAsync(loadSchools);
+  const requirementsQuery = useAsync(() => loadRequirements());
+  const activityQuery = useAsync(() => user?.role === 'ADMIN' ? Promise.resolve([]) : loadActivity(requirementsQuery.data ?? []), [requirementsQuery.data, user?.role]);
+  const assessmentActivity = useAsync(() => loadAssessmentActivity(user?.role === 'SCHOOL' ? user.school_id : undefined), [user?.role, user?.school_id]);
+  const audit = useAsync(() => user?.role === 'ADMIN' ? loadRecordAudit() : Promise.resolve([]), [user?.role]);
+  useLiveRefresh(schoolsQuery.reload, requirementsQuery.reload, activityQuery.reload, assessmentActivity.reload, audit.reload);
+  const activity = user?.role === 'ADMIN' ? (audit.data ?? []) : (activityQuery.data ?? []);
 
   async function handleAccept(req: Requirement) {
     try {
@@ -56,11 +60,15 @@ export function DashboardPage() {
     }
   }
 
-  const allSchools: School[] = schoolsQuery.data?.data ?? [];
-  const allReqs: Requirement[] = requirementsQuery.data?.data ?? [];
+  const allSchools: School[] = schoolsQuery.data ?? [];
+  const allReqs: Requirement[] = requirementsQuery.data ?? [];
 
   return (
     <>
+      {(schoolsQuery.error || requirementsQuery.error) && <GovAlert tone="warning" className="mb-4">
+        {schoolsQuery.error || requirementsQuery.error} <button className="underline" onClick={() => { schoolsQuery.reload(); requirementsQuery.reload(); }}>Retry</button>
+      </GovAlert>}
+      {audit.error && <GovAlert tone="warning" className="mb-4">Record activity could not be loaded. <button className="underline" onClick={audit.reload}>Retry</button></GovAlert>}
       {feedbackNotice && (
         <div className="mb-4 flex items-center justify-between bg-[#eef6ef] border border-[#128807] px-4 py-2.5 rounded-sm text-xs text-[#0a5204]">
           <span className="font-semibold">{feedbackNotice}</span>
@@ -80,6 +88,7 @@ export function DashboardPage() {
           user={user}
           schools={allSchools}
           requirements={allReqs}
+          activity={[...(assessmentActivity.data ?? []), ...activity].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)}
           onSelectReq={setSelectedReq}
         />
       )}
@@ -87,6 +96,7 @@ export function DashboardPage() {
       {user?.role === 'NGO' && (
         <NgoDashboard
           requirements={allReqs}
+          activity={activity}
           onSelectReq={setSelectedReq}
         />
       )}
@@ -95,6 +105,7 @@ export function DashboardPage() {
         <AdminDashboard
           schools={allSchools}
           requirements={allReqs}
+          activity={activity}
           onSelectReq={setSelectedReq}
         />
       )}
@@ -103,9 +114,24 @@ export function DashboardPage() {
         <FieldCoordinatorDashboard
           schools={allSchools}
           requirements={allReqs}
+          activity={activity}
           onSelectReq={setSelectedReq}
         />
       )}
+
+      <GovCard className="mb-5">
+        <CardHeader title="Requirement lifecycle" subtitle="Current recorded requirements in your profile's view" />
+        <CardBody>
+          <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
+            {['OPEN', 'UNDER_REVIEW', 'ACCEPTED', 'IN_PROGRESS', 'PARTIALLY_COMPLETED', 'COMPLETED', 'NOT_FEASIBLE', 'DISPUTED', 'CLOSED'].map((status) => (
+              <div key={status} className="rounded border border-[#d1d5db] bg-[#f8fafc] p-3">
+                <p className="text-[11px] text-[#4b6077]">{status.replace(/_/g, ' ')}</p>
+                <p className="text-lg font-bold text-[#0f3460]">{allReqs.filter((r) => r.status === status).length}</p>
+              </div>
+            ))}
+          </div>
+        </CardBody>
+      </GovCard>
 
       {/* Interactive Quick-View Drawer for Requirements */}
       <RequirementDrawer
@@ -150,15 +176,18 @@ function SchoolDashboard({
   user,
   schools,
   requirements,
+  activity,
   onSelectReq,
 }: {
   user: UserSession | null;
   schools: School[];
   requirements: Requirement[];
+  activity: ActivityItem[];
   onSelectReq: (r: Requirement) => void;
 }) {
   const navigate = useNavigate();
   const school =
+    schools.find((s) => s.school_id === user?.school_id) ??
     schools.find((s) => user?.user_id && s.user_id === user.user_id) ??
     schools.find((s) => user?.email && s.user_id === user.user_id) ??
     schools.find((s) => user?.full_name && s.school_name.toLowerCase().includes(user.full_name.toLowerCase()));
@@ -173,17 +202,18 @@ function SchoolDashboard({
 
   // Dynamic category breakdown for this school
   const categories = useMemo(() => {
-    const map = new Map<string, { totalGap: number; count: number; topResource: string }>();
+    const map = new Map<string, { totalGap: number; count: number; ratio: number }>();
     for (const r of schoolReqs) {
-      const cur = map.get(r.category_name) ?? { totalGap: 0, count: 0, topResource: r.resource_name };
-      cur.totalGap += r.gap_qty;
+      const cur = map.get(r.category_name) ?? { totalGap: 0, count: 0, ratio: 0 };
+      cur.totalGap += Number(r.gap_qty);
+      cur.ratio += Number(r.gap_ratio);
       cur.count += 1;
       map.set(r.category_name, cur);
     }
     return Array.from(map.entries()).map(([name, data]) => ({
         name,
-        gap: Math.min(95, Math.max(20, Math.round(data.totalGap * 2.8))),
-        note: `${data.totalGap} units deficit (${data.topResource})`,
+        gap: Math.round(100 * data.ratio / data.count),
+        note: `${data.totalGap} deficit units across ${data.count} requirements`,
       }));
   }, [schoolReqs]);
 
@@ -338,7 +368,7 @@ function SchoolDashboard({
             subtitle="Recent official audits, assessments, and status updates"
           />
           <CardBody>
-            <ActivityTimeline items={noActivity} />
+            <ActivityTimeline items={activity} />
           </CardBody>
         </GovCard>
 
@@ -404,9 +434,11 @@ function SchoolDashboard({
    =========================================================================== */
 function NgoDashboard({
   requirements,
+  activity,
   onSelectReq,
 }: {
   requirements: Requirement[];
+  activity: ActivityItem[];
   onSelectReq: (r: Requirement) => void;
 }) {
   const navigate = useNavigate();
@@ -463,7 +495,7 @@ function NgoDashboard({
           note="Priority score 60–79"
         />
         <StatCard
-          label="Accepted by us"
+          label="Accepted requirements"
           value={myInterventions.filter((r) => r.status === 'ACCEPTED').length}
           note="Committed for delivery"
         />
@@ -624,7 +656,7 @@ function NgoDashboard({
             subtitle="Audit log of commitments, deliveries, and handovers"
           />
           <CardBody>
-            <ActivityTimeline items={noActivity} />
+            <ActivityTimeline items={activity} />
           </CardBody>
         </GovCard>
       </div>
@@ -638,10 +670,12 @@ function NgoDashboard({
 function AdminDashboard({
   schools,
   requirements,
+  activity,
   onSelectReq,
 }: {
   schools: School[];
   requirements: Requirement[];
+  activity: ActivityItem[];
   onSelectReq: (r: Requirement) => void;
 }) {
   const navigate = useNavigate();
@@ -649,6 +683,7 @@ function AdminDashboard({
   // Fetch real summary data from API
   const summaryQuery = useAsync(() => api.reports.summary());
   const coverageQuery = useAsync(() => api.reports.coverage());
+  useLiveRefresh(summaryQuery.reload, coverageQuery.reload);
 
   const summary = summaryQuery.data;
   const coverage = coverageQuery.data;
@@ -856,7 +891,7 @@ function AdminDashboard({
             subtitle="Recent official verifications and updates"
           />
           <CardBody>
-            <ActivityTimeline items={noActivity} />
+            <ActivityTimeline items={activity} />
           </CardBody>
         </GovCard>
       </div>
@@ -942,10 +977,12 @@ function AdminDashboard({
 function FieldCoordinatorDashboard({
   schools,
   requirements,
+  activity,
   onSelectReq,
 }: {
   schools: School[];
   requirements: Requirement[];
+  activity: ActivityItem[];
   onSelectReq: (r: Requirement) => void;
 }) {
   const navigate = useNavigate();
@@ -1118,7 +1155,7 @@ function FieldCoordinatorDashboard({
             subtitle="Log of school visits, photo audits, and equipment cataloging"
           />
           <CardBody>
-            <ActivityTimeline items={noActivity} />
+            <ActivityTimeline items={activity} />
           </CardBody>
         </GovCard>
       </div>

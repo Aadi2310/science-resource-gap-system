@@ -3,11 +3,14 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronDown, Search } from 'lucide-react';
 import { api, apiMode } from '../api/client';
 import { mockSchools } from '../api/mock';
-import { useAsync } from '../hooks/useAsync';
+import { useAsync, useLiveRefresh } from '../hooks/useAsync';
 import { useAuth } from '../auth/AuthContext';
+import { loadActivity, loadRequirements } from '../data/liveAnalytics';
 import type { Requirement, SchoolResource } from '../types';
 import {
   GovAlert,
+  ActivityTimeline,
+  CardBody,
   GovBadge,
   GovCard,
   GovField,
@@ -30,6 +33,65 @@ import {
 // ─── Science Resource Gap Analysis Page ──────────────────────────────────────
 
 export function GapAnalysisPage() {
+  const { user } = useAuth();
+  return user?.role === 'SCHOOL' ? <SchoolGapAnalysisPage /> : <PortfolioGapAnalysisPage />;
+}
+
+function PortfolioGapAnalysisPage() {
+  const [school, setSchool] = useState('');
+  const requirements = useAsync(() => loadRequirements());
+  const activity = useAsync(() => loadActivity(requirements.data ?? []), [requirements.data]);
+  useLiveRefresh(requirements.reload, activity.reload);
+  const all = requirements.data ?? [];
+  const schools = [...new Map(all.map((r) => [r.school_id, r.school_name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const rows = school ? all.filter((r) => r.school_id === school) : all;
+  const categories = new Map<string, number>();
+  const priorities = new Map<string, number>();
+  const months = new Map<string, number>();
+  for (const row of rows) {
+    categories.set(row.category_name, (categories.get(row.category_name) ?? 0) + Number(row.gap_qty));
+    priorities.set(row.priority_class, (priorities.get(row.priority_class) ?? 0) + 1);
+    if (row.created_at) {
+      const month = row.created_at.slice(0, 7);
+      months.set(month, (months.get(month) ?? 0) + 1);
+    }
+  }
+  return <>
+    <GovPageHeader title="Science Resource Gap Analysis" description="Verified resource requirements available to your profile." />
+    <GovFilterPanel>
+      <GovField label="School" htmlFor="portfolio-school">
+        <select id="portfolio-school" className={inputCls} value={school} onChange={(e) => setSchool(e.target.value)}>
+          <option value="">All available schools</option>
+          {schools.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </GovField>
+    </GovFilterPanel>
+    {requirements.loading && !requirements.data && <GovAlert tone="info">Loading resource requirements…</GovAlert>}
+    {requirements.error && <GovAlert tone="error">{requirements.error} <button className="underline" onClick={requirements.reload}>Retry</button></GovAlert>}
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 my-5">
+      <BarChartCard label="Deficit units by resource category" data={[...categories].map(([name, gap]) => ({ name, gap }))} categoryKey="name"
+        series={[{ dataKey: 'gap', name: 'Deficit units', color: CHART_COLORS.red }]} height={250} />
+      <BarChartCard label="Requirements by priority" data={['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map((name) => ({ name, count: priorities.get(name) ?? 0 }))} categoryKey="name"
+        series={[{ dataKey: 'count', name: 'Requirements', color: CHART_COLORS.primary }]} height={250} />
+      <LineChartCard label="Requirements recorded by month" data={[...months].sort(([a], [b]) => a.localeCompare(b)).map(([month, count]) => ({ month, count }))} xKey="month"
+        series={[{ dataKey: 'count', name: 'Requirements', color: CHART_COLORS.primary }]} height={250} yDomain={[0, 'auto']} />
+    </div>
+    <GovCard className="mb-5">
+      <CardHeader title="Resource requirements" subtitle="Latest verified requirements in the selected view" />
+      <GovTable rows={rows} rowKey={(r) => r.requirement_id} columns={[
+        { key: 'school_name', label: 'School' }, { key: 'resource_name', label: 'Resource' },
+        { key: 'gap_qty', label: 'Deficit units' },
+        { key: 'priority_class', label: 'Priority', render: (r) => <GovBadge value={r.priority_class} type="priority" /> },
+        { key: 'status', label: 'Status', render: (r) => <GovBadge value={r.status} /> },
+      ]} />
+    </GovCard>
+    <GovCard><CardHeader title="Recent recorded activity" subtitle="Interventions and requirement records" /><CardBody>
+      <ActivityTimeline items={activity.data ?? []} />
+    </CardBody></GovCard>
+  </>;
+}
+
+function SchoolGapAnalysisPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -310,6 +372,14 @@ export function GapAnalysisPage() {
           </GovAlert>
         )
       )}
+      {assessments.length > 0 && <GovCard className="mt-5">
+        <CardHeader title="Assessment activity" subtitle="Recorded inspections and their current verification status" />
+        <CardBody><ActivityTimeline items={assessments.slice(0, 8).map((a) => ({
+          id: a.assessment_id, at: a.assessment_date, actor: 'School assessment',
+          text: `Assessment ${a.assessment_id.slice(0, 8)} · ${a.status}`,
+          kind: a.status === 'VERIFIED' ? 'success' : 'info',
+        }))} /></CardBody>
+      </GovCard>}
     </>
   );
 }
@@ -345,9 +415,10 @@ export function PriorityPage() {
 
   // ── Data fetch — generous page, client handles the rest ───────────────────
   const reqQuery = useAsync(
-    () => api.requirements.list({ page: 1, page_size: 200 }),
+    () => loadRequirements().then((data) => ({ data })),
     [], // fetch once; all filtering/sorting is client-side
   );
+  useLiveRefresh(reqQuery.reload);
 
   const allRows: Requirement[] = reqQuery.data?.data ?? [];
 
