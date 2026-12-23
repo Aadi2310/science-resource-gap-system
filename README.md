@@ -72,6 +72,15 @@ Create the first administrator with `npm run seed:admin --prefix backend`; set t
 
 An assessment owner submits a draft for Admin verification. Verified assessments feed gap calculations and priority scoring. School confirmation can close a completed requirement or raise a dispute for Admin review.
 
+### Live analytics
+
+Dashboards, Gap Analysis, Reports, and Priority Rankings refresh their data every 60 seconds while the page is visible. Returning to a visible tab also triggers a refresh.
+
+- School views use the linked school’s assessment history. Draft and submitted figures can appear as previews when no verified assessment exists.
+- Admin and Field Coordinator views can select schools from their available directory. Coordinator views use assigned-school records and task updates.
+- NGO views show available verified requirements and their intervention activity.
+- Official gap quantities use `max(required quantity - functional quantity, 0)`. A resource with enough functional units is classified as adequate.
+
 ## Tests and builds
 
 ```sh
