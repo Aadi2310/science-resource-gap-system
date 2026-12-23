@@ -1,6 +1,6 @@
 # Science Resource Gap Assessment System
 
-A role-based portal for recording science resource gaps in schools, prioritizing requirements, and coordinating interventions. The frontend uses the live API by default; demo data is available only when mock mode is explicitly selected.
+A role-based portal for recording science resource gaps in schools, prioritizing requirements, and coordinating interventions. Production builds use the live API. Mock data is available in development when explicitly selected.
 
 ## Requirements
 
@@ -60,6 +60,17 @@ Create the first administrator with `npm run seed:admin --prefix backend`; set t
 - Role-based access for schools, NGOs, administrators, and field coordinators
 - Administrator task assignment and field coordinator task lifecycle management
 - Automatic close after the school confirmation window (hourly locally; daily on Vercel)
+
+### Profile workflows
+
+| Profile | Main activities |
+| --- | --- |
+| School Official | Maintain the school profile, record and submit assessments, review gaps, and confirm or dispute completed interventions. |
+| Field Coordinator | Record assessments for assigned schools, monitor submissions, review school gaps, and manage assigned tasks. |
+| NGO | Review verified requirements and priorities, accept work, and record intervention progress and feedback. |
+| Admin | Verify or reject submitted assessments, manage accounts and scoring settings, assign field tasks, and review reports. |
+
+An assessment owner submits a draft for Admin verification. Verified assessments feed gap calculations and priority scoring. School confirmation can close a completed requirement or raise a dispute for Admin review.
 
 ## Tests and builds
 
