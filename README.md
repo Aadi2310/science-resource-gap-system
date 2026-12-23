@@ -88,15 +88,10 @@ npm run build
 npm test
 npm run test:coverage
 npm run test:integration
-```
-
-The integration suite uses the configured Supabase database and performs read-only checks. It needs network access and a trusted CA certificate. To run browser checks, start the application with `npm run dev`, then run:
-
-```sh
 npm run test:e2e
 ```
 
-The browser suite checks the live-mode login screen and unauthenticated route handling. GitHub Actions runs the build, unit tests, and browser tests on pushes and pull requests.
+The integration suite uses the configured database and needs network access. The browser suite starts the frontend through Playwright and checks the live-mode login screen and route handling. It can reuse a running frontend outside CI.
 
 ## Deployment
 
@@ -113,6 +108,6 @@ For the detailed TLS setup and readiness behavior, see [PRODUCTION_READINESS.md]
 
 The root build compiles both packages. The repository's `vercel.json` makes Vercel install dependencies from all three lockfiles, including the backend's TypeScript build dependency, and serves the frontend from `frontend/dist`. Keep the Vercel Build Command as `npm run build`.
 
-The root `api/[...path].ts` entry deploys the Express API as a Vercel Function at the same origin. The frontend defaults to `/api/v1`, so login and API calls use this function without a separate API URL. Add these backend variables in Vercel Project Settings → Environment Variables for Production (and Preview if needed): `DATABASE_URL`, `DATABASE_SSL_CA` (the full Supabase root CA PEM), `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`. Set `NODE_ENV=production`; generate distinct JWT secrets of at least 32 characters. `PORT` is not needed on Vercel. Keep the database URL and JWT secrets server-side; do not use `VITE_` names for them. Redeploy after adding or changing variables.
+The root `api/index.ts` entry deploys the Express API as a Vercel Function at the same origin. The frontend defaults to `/api/v1`, so login and API calls use this function without a separate API URL. Add these backend variables in Vercel Project Settings → Environment Variables for Production (and Preview if needed): `DATABASE_URL`, `DATABASE_SSL_CA` (the full Supabase root CA PEM), `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`. Set `NODE_ENV=production`; generate distinct JWT secrets of at least 32 characters. `PORT` is not needed on Vercel. Keep the database URL and JWT secrets server-side; do not use `VITE_` names for them. Redeploy after adding or changing variables.
 
 For Vercel, set `DATABASE_URL` to Supabase Dashboard → Connect → Transaction pooler (port 6543). Supabase direct database endpoints are IPv6-only unless the project has IPv4 enabled, while Vercel functions use IPv4. Set `CRON_SECRET` in Vercel Production to a random, header-safe secret of at least 16 characters. Vercel calls the protected `/api/cron/auto-close` endpoint daily; the endpoint returns 503 until the secret is configured. The local Node server continues to use its hourly in-process scheduler.
